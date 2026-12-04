@@ -4,6 +4,8 @@ require "tmpdir"
 RSpec.describe "Local novel browser" do
   let(:book_name) { "最后一个筑基修士 1.0" }
   let(:book_path) { novel_browser_book_path(book_name) }
+  let(:first_chapter_path) { novel_browser_chapter_path(book_name, "0001") }
+  let(:summary_approval_path) { novel_browser_manuscript_approval_path(book_name, "0001", "summary") }
 
   around do |example|
     Dir.mktmpdir do |directory|
@@ -127,5 +129,92 @@ RSpec.describe "Local novel browser" do
     allow(Rails.env).to receive(:development?).and_call_original
     get novel_browser_path
     expect(response).to have_http_status(:not_found)
+  end
+
+  describe "manuscript approval" do
+    let(:summary) { @drafts.join("0001_summary.txt") }
+    let(:approval_fields) { approval_fields_for(first_chapter_path) }
+
+    def approval_fields_for(path)
+      get path
+      form = Nokogiri::HTML(response.body).at_css("form.manuscript-approval")
+      expect(form["method"]).to eq("post")
+      expect(form.at_css('input[name="_method"]')).to be_nil
+      form.css("input[type=hidden][name]").to_h { |input| [ input["name"], input["value"] ] }
+    end
+
+    it "approves only the summary and keeps the exact content and line endings" do
+      body = "\r\n第一章　少一声\r\n\r\n开门。\r\n"
+      summary.binwrite("\uFEFFstatus: draft\r\nupdated: 2026-12-04T17:22:20+08:00\r\n#{body}")
+      full_text = @drafts.join("0001.txt")
+      full_text.write("status: draft\nupdated: 2026-12-04T17:22:20+08:00\n\n正文")
+      fields = approval_fields
+
+      post summary_approval_path, params: fields
+      expect(response).to have_http_status(:see_other)
+      expect(response).to redirect_to(first_chapter_path)
+      approved = summary.read
+      expect(approved).to match(/\A\uFEFFstatus: approved\r\nupdated: (?!2026-12-04T17:22:20)[^\r]+\+08:00\r\n/)
+      expect(approved).to end_with(body)
+      expect(full_text.read).to start_with("status: draft\n")
+
+      post summary_approval_path, params: fields
+      expect(response).to have_http_status(:see_other)
+      expect(summary.read).to eq(approved)
+      follow_redirect!
+      expect(response.body).to include("已通过审核")
+      expect(response.body).not_to include("manuscript-approval")
+    end
+
+    it "approves full text and short text separately and categorizes by full text" do
+      header = "status: draft\nupdated: 2026-12-04T17:22:20+08:00\n\n"
+      full_text = @drafts.join("0001.txt")
+      short = @drafts.join("0001_short.txt")
+      full_text.write(header + "详细正文。")
+      short.write(header + "精简正文。")
+      original_summary = summary.read
+
+      short_path = novel_browser_chapter_path(book_name, "0001", version: "short")
+      post novel_browser_manuscript_approval_path(book_name, "0001", "short"), params: approval_fields_for(short_path)
+      expect(response).to redirect_to(short_path)
+      expect(short.read).to start_with("status: approved\n").and end_with("精简正文。")
+      expect(full_text.read).to eq(header + "详细正文。")
+      approved_short = short.read
+      get book_path, params: { status: "approved" }
+      expect(response.body).not_to include('class="chapter-number">0001')
+
+      content_path = novel_browser_chapter_path(book_name, "0001", version: "content")
+      post novel_browser_manuscript_approval_path(book_name, "0001", "content"), params: approval_fields_for(content_path)
+      expect(response).to redirect_to(content_path)
+      expect(full_text.read).to start_with("status: approved\n").and end_with("详细正文。")
+      expect(short.read).to eq(approved_short)
+      expect(summary.read).to eq(original_summary)
+      get book_path, params: { status: "approved" }
+      expect(response.body).to include('class="chapter-number">0001')
+    end
+
+    it "does not approve a revision that changed after the page loaded" do
+      fields = approval_fields
+      newer = summary.read + "\n后来新增的一段。"
+      summary.write(newer)
+
+      post summary_approval_path, params: fields
+      expect(response).to have_http_status(:conflict)
+      expect(response.body).to include("摘要已被修改")
+      expect(summary.read).to eq(newer)
+    end
+
+    it "rejects missing CSRF tokens, cross-origin submissions, and nonlocal requests" do
+      fields = approval_fields
+      original = summary.read
+
+      post summary_approval_path, params: { revision: fields.fetch("revision") }
+      expect(response).to have_http_status(:unprocessable_content)
+      post summary_approval_path, params: fields, headers: { "Origin" => "https://example.org" }
+      expect(response).to have_http_status(:unprocessable_content)
+      post summary_approval_path, params: fields, env: { "REMOTE_ADDR" => "192.0.2.9" }
+      expect(response).to have_http_status(:not_found)
+      expect(summary.read).to eq(original)
+    end
   end
 end

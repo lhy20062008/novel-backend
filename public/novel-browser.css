@@ -49,6 +49,9 @@ main > .empty { margin-top: 1.25rem; }
 .reader { margin-top: .75rem; padding: clamp(1.1rem, 5vw, 3rem); }
 .reader .empty { padding: 0; }
 .manuscript-meta { display: flex; flex-wrap: wrap; gap: .4rem 1rem; color: var(--muted); font-size: .875rem; margin: 0 0 1rem; }
+.manuscript-approval { margin-bottom: 1rem; }
+.manuscript-approval button { padding: .45rem .8rem; border: 0; border-radius: .4rem; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+.manuscript-approval button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .manuscript { white-space: pre-wrap; overflow-wrap: anywhere; font-family: "Songti SC", "Noto Serif CJK SC", serif; font-size: clamp(1.05rem, 2.5vw, 1.2rem); line-height: 1.95; }
 .chapter-navigation { justify-content: center; margin-top: 1rem; }
 

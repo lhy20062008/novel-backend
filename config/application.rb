@@ -40,6 +40,11 @@ module NovelBackend
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+    if Rails.env.development? || Rails.env.test?
+      config.middleware.use ActionDispatch::Cookies
+      config.middleware.use ActionDispatch::Session::CookieStore, key: "_novel_browser_session", same_site: :strict
+    end
+
     config.active_job.queue_adapter = :sidekiq
     config.x.redis_url = ENV.fetch("REDIS_URL", "redis://127.0.0.1:6379/0")
     config.generators.test_framework :rspec

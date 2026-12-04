@@ -1,4 +1,7 @@
+require "digest"
 require "pathname"
+require "stringio"
+require "tempfile"
 require "time"
 
 module NovelBrowser
@@ -9,7 +12,7 @@ module NovelBrowser
     BOOK_TITLE = /\A第[0-9零〇一二三四五六七八九十百千万两]+章[[:space:]　]+(.+)\z/
     Book = Data.define(:name, :chapters, :documents)
     Chapter = Data.define(:number, :title, :files, :status)
-    Manuscript = Data.define(:text, :status, :updated) do
+    Manuscript = Data.define(:text, :status, :updated, :revision) do
       def word_count
         first_line, _, remainder = text.partition("\n")
         body = BOOK_TITLE.match?(first_line.strip) ? remainder : text
@@ -38,13 +41,58 @@ module NovelBrowser
     end
 
     def read_manuscript(path)
-      open_text(path) do |file|
-        status, updated = read_header(file)
-        Manuscript.new(text: file.read.scrub, status: status, updated: updated)
-      end
+      open_text(path, encoding: "ASCII-8BIT") { |file| manuscript_from(file.read) }
+    end
+
+    def approve_manuscript(chapter, version:, revision:)
+      path = chapter.files[version]
+      open_text(path, encoding: "ASCII-8BIT") do |file|
+        next :write_failed unless file.flock(File::LOCK_EX)
+
+        bytes = file.read
+        manuscript = manuscript_from(bytes)
+        next :approved if manuscript.status == "approved"
+        next :conflict unless manuscript.revision == revision
+        next :not_approvable unless manuscript.status == "draft" && manuscript.word_count.positive?
+
+        replace_manuscript(path, file, bytes, manuscript)
+      end || :not_found
     end
 
     private
+
+    def manuscript_from(bytes)
+      text = bytes.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF")
+      stream = StringIO.new(text)
+      status, updated = read_header(stream)
+      Manuscript.new(text: stream.read, status: status, updated: updated, revision: Digest::SHA256.hexdigest(bytes))
+    end
+
+    def replace_manuscript(path, original, bytes, manuscript)
+      status_line, updated_line, body = bytes.split("\n", 3)
+      updated = Time.now.getlocal(manuscript.updated.utc_offset).iso8601
+      replacement = [
+        status_line.sub("status: draft", "status: approved"),
+        updated_line.sub(/\Aupdated: [^\r]+/, "updated: #{updated}"),
+        body
+      ].join("\n")
+
+      Tempfile.create(".manuscript-approval-", path.dirname.to_s, binmode: true) do |file|
+        file.write(replacement)
+        file.chmod(original.stat.mode & 0o777)
+        file.fsync
+
+        current = open_text(path, encoding: "ASCII-8BIT") do |source|
+          source.stat.ino == original.stat.ino && source.stat.dev == original.stat.dev && source.read == bytes
+        end
+        return :conflict unless current
+
+        File.rename(file.path, path)
+      end
+      :approved
+    rescue SystemCallError, IOError
+      :write_failed
+    end
 
     def book_at(directory)
       return unless safe_path?(directory, :directory?)
@@ -117,10 +165,10 @@ module NovelBrowser
       false
     end
 
-    def open_text(path)
+    def open_text(path, encoding: "bom|utf-8")
       return unless safe_path?(path, :file?)
 
-      File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK, encoding: "bom|utf-8") do |file|
+      File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK, encoding: encoding) do |file|
         yield file if file.stat.file?
       end
     rescue Errno::ENOENT, Errno::ENOTDIR, Errno::EACCES, Errno::ELOOP

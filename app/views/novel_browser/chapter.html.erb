@@ -24,6 +24,10 @@
       <% end %>
       <span><%= number_with_delimiter(@manuscript.word_count) %> 字</span>
     </p>
+    <% if @manuscript.status == "draft" && @manuscript.word_count.positive? %>
+      <%= button_to "审核通过", novel_browser_manuscript_approval_path(@book.name, @chapter.number, @version), method: :post,
+        params: { revision: @manuscript.revision }, form: { class: "manuscript-approval" } %>
+    <% end %>
     <% if @manuscript.text.strip.empty? %>
       <p class="empty">此文件暂无内容。</p>
     <% else %>
