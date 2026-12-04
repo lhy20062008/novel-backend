@@ -1,6 +1,8 @@
 <% content_for :title, "#{@label} · #{@book.name}" %>
 <%= render "book_link", book: @book %>
 <h1><%= @label %></h1>
-<article class="panel reader">
-  <div class="manuscript"><%= @text %></div>
+<article class="panel reader markdown-document">
+  <%= sanitize @markdown,
+    tags: %w[h1 h2 h3 h4 h5 h6 p br ul ol li strong em del blockquote code pre hr a table thead tbody tr th td input],
+    attributes: %w[href title start align type checked disabled] %>
 </article>

@@ -13,6 +13,8 @@ bin/rails server
 
 在另一个终端运行 `bundle exec sidekiq -C config/sidekiq.yml`。确认应用已启动可执行 `curl -f http://localhost:3000/up`。定时任务定义在 `config/schedule.yml`。
 
+在本机开发环境可打开 `/sidekiq` 查看队列和 Worker 状态。管理页面由 Rails 提供，使用 Rails 的端口。
+
 CarrierWave 将公开上传文件存放在 `public/uploads/`，部署时需要持久化并提供该目录的静态访问。此配置适用于经过校验的公开封面等资源。私有文件需要独立存储和带授权的下载入口。
 
 ## 本地小说浏览
@@ -21,11 +23,32 @@ CarrierWave 将公开上传文件存放在 `public/uploads/`，部署时需要�
 
 章节默认显示摘要，可切换详细正文和精简正文。在任一版本的草稿页点击「审核通过」，只会更新该版本文件头的状态和时间。详细正文的状态决定章节所在的目录标签。
 
+在 macOS 上，摘要页的「用本地 Codex 修改摘要」可生成候选稿。启动本机 Redis、Sidekiq Worker 和支持 Responses API 的 `llama-server`。可以用此前下载的模型：
+
+```sh
+llama-server -m tmp/novel-import/runtime/qwen.gguf --host 127.0.0.1 --port 18765 --alias novel-qwen --parallel 1 --ctx-size 16384 --no-webui
+bundle exec sidekiq -C config/sidekiq.yml
+```
+
+上面两个进程分别在终端运行。Worker 优先使用 `NOVEL_CODEX_COMMAND` 指定的 Codex，其次查找 `PATH`，也支持本机 VS Code Codex 扩展自带的 CLI。自定义模型端口时，在 Worker 环境中设置 `NOVEL_MODEL_PORT`。Codex 子进程的网络只允许访问该本机端口。候选稿保存在本机的 `tmp/novel-browser/rewrites/`，点击「应用候选稿」才会更新摘要文件，更新后仍需审核。
+
+摘要有内容且正文为空时，摘要页也会显示「生成正文」。本地 Codex 依据当前摘要、设定集和大纲等内容生成正文，保存为 `drafts/NNNN.txt` 草稿，完成后自动打开正文页。生成期间如果摘要被修改或正文已有内容，任务会停止写入。
+
+正文页的「用本地 Codex 修改正文」使用同样的候选稿流程。应用候选稿后只更新当前章正文，正文恢复为草稿，等待重新审核。
+
+章节目录「大纲」旁的「生成摘要」可以从下一章起批量生成 1–20 章。每章参考最近 20 份已有摘要和大纲，可在弹窗补充创作方向。任务逐章保存为 `drafts/NNNN_summary.txt` 草稿，进度页可以打开已生成的章节。
+
+正文审核通过后，可在正文页手动入库到本机 PostgreSQL。入库按小说标题和章号定位，读取同章的正文、摘要和精简正文并去掉文件头。首次创建小说时自动关联「佚名」作者，已有小说沿用原作者。已有章节可更新入库，摘要或精简正文文件缺失时保留数据库中已有的内容。
+
+数据库章节的发布状态为「未发布」或「已发布」。首次入库或更新稿件时设为「未发布」，重复提交相同内容保留现有状态。发布流程留待后续对接小说平台。
+
+章节目录的「已入库」标签从本机 PostgreSQL 分页读取章节。入库后的章节集中在该标签，打开章节可以查看数据库里的摘要、正文和精简正文。
+
 ## 环境变量
 
 - `DATABASE_URL` 用于覆盖开发数据库连接，部署时由运行环境提供。开发默认使用本机的 `novel_backend_development`。
 - `TEST_DATABASE_URL` 只指向专用测试数据库，默认使用本机的 `novel_backend_test`。
-- `REDIS_URL` 用于 Rails Redis 客户端和 Sidekiq，默认是 `redis://127.0.0.1:6379/0`。给每个部署环境配置独立的 Redis 实例或数据库。
+- `REDIS_URL` 用于 Rails Redis 客户端和 Sidekiq，默认是 `redis://127.0.0.1:6379/2`。给每个部署环境配置独立的 Redis 实例或数据库。
 - `CORS_ORIGINS` 是逗号分隔的前端来源列表，例如 `http://localhost:5173`。未设置时不启用跨域访问。
 - `SECRET_KEY_BASE` 由生产运行环境提供。使用 Rails 加密凭据时，运行环境还需提供能解密对应文件的 `RAILS_MASTER_KEY`。
 

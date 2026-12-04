@@ -1,4 +1,5 @@
 require "digest"
+require "fileutils"
 require "pathname"
 require "stringio"
 require "tempfile"
@@ -9,15 +10,40 @@ module NovelBrowser
     VERSIONS = { "summary" => "摘要", "content" => "正文", "short" => "精简正文" }.freeze
     DOCUMENTS = { "bible" => [ "story-bible.md", "设定集" ], "outline" => [ "outine.md", "大纲" ] }.freeze
     CHAPTER_FILE = /\A(?!0000)([0-9]{4})(?:_(summary|short))?\.txt\z/
-    BOOK_TITLE = /\A第[0-9零〇一二三四五六七八九十百千万两]+章[[:space:]　]+(.+)\z/
-    Book = Data.define(:name, :chapters, :documents)
+    BOOK_TITLE = /\A第[[:space:]]*[0-9零〇一二三四五六七八九十百千万两]+[[:space:]]*章(?:[[:space:]]*[：:][[:space:]]*|[[:space:]]+)(.+)\z/
+    HEADING_EMPHASIS = /\A(\*{1,3}|_{1,3})(\S.*?\S|\S)\1\z/
+    Book = Data.define(:name, :directory, :chapters, :documents) do
+      def next_chapter_number(database_position: nil)
+        [ chapters.last&.number.to_i, database_position.to_i ].max + 1
+      end
+    end
     Chapter = Data.define(:number, :title, :files, :status)
     Manuscript = Data.define(:text, :status, :updated, :revision) do
+      def content_revision
+        Digest::SHA256.hexdigest(text)
+      end
+
+      def rewritable?(version)
+        case version
+        when "summary" then status && word_count.positive?
+        when "content" then text.present?
+        end
+      end
+
       def word_count
         first_line, _, remainder = text.partition("\n")
-        body = BOOK_TITLE.match?(first_line.strip) ? remainder : text
+        body = Library.chapter_title(first_line) ? remainder : text
         body.gsub(/[[:space:]]/, "").length
       end
+    end
+
+    def self.chapter_title(line)
+      heading = line.to_s
+      return unless heading.valid_encoding?
+
+      heading = heading.strip.sub(/\A\#{1,6}[ \t]+(.+?)(?:[ \t]+\#+)?\z/, '\1')
+      title = BOOK_TITLE.match(heading.sub(HEADING_EMPHASIS, '\2'))&.[](1)
+      title&.strip&.sub(HEADING_EMPHASIS, '\2')
     end
 
     def initialize(root: Rails.root.join("novels"))
@@ -32,8 +58,19 @@ module NovelBrowser
     end
 
     def find_book(name)
-      directory = children(@root).find { |path| path.basename.to_s == name }
+      directory = book_directory(name)
       book_at(directory) if directory
+    end
+
+    def read_batch_summaries(book_name, numbers)
+      drafts = book_directory(book_name)&.join("drafts")
+      return {} unless safe_path?(drafts, :directory?)
+
+      numbers.each_with_object({}) do |number, summaries|
+        next unless /\A(?!0000)[0-9]{4}\z/.match?(number)
+
+        summaries[number] = read_manuscript(drafts.join("#{number}_summary.txt"))&.text
+      end
     end
 
     def read(path)
@@ -55,11 +92,122 @@ module NovelBrowser
         next :conflict unless manuscript.revision == revision
         next :not_approvable unless manuscript.status == "draft" && manuscript.word_count.positive?
 
-        replace_manuscript(path, file, bytes, manuscript)
+        replace_manuscript(path, file, bytes, updated_manuscript(bytes, manuscript, status: "approved"), result: :approved)
       end || :not_found
     end
 
+    def apply_rewrite(chapter, version:, revision:, candidate:)
+      path = chapter.files[version]
+      open_text(path, encoding: "ASCII-8BIT") do |file|
+        next :write_failed unless file.flock(File::LOCK_EX)
+
+        bytes = file.read
+        manuscript = manuscript_from(bytes)
+        next :conflict unless manuscript.rewritable?(version) && manuscript.revision == revision
+
+        replacement = if manuscript.status
+          updated_manuscript(bytes, manuscript, status: "draft", candidate: candidate)
+        else
+          legacy_draft_content(bytes, candidate)
+        end
+        replace_manuscript(path, file, bytes, replacement, result: :updated)
+      end || :not_found
+    end
+
+    def content_vacant?(chapter)
+      path = content_path(chapter)
+      return false unless path
+
+      path.lstat
+      read_manuscript(path)&.text&.blank? == true
+    rescue Errno::ENOENT
+      true
+    rescue Errno::EACCES, Errno::ENOTDIR
+      false
+    end
+
+    def save_generated_content(chapter, revision:, text:)
+      summary = read_manuscript(chapter.files["summary"])
+      return :conflict unless summary&.content_revision == revision
+
+      path = content_path(chapter)
+      return :conflict unless path
+
+      if path.exist? || path.symlink?
+        return open_text(path, encoding: "ASCII-8BIT") do |file|
+          next :write_failed unless file.flock(File::LOCK_EX)
+
+          bytes = file.read
+          manuscript = manuscript_from(bytes)
+          next :conflict unless manuscript.text.blank?
+
+          replacement = if manuscript.status
+            updated_manuscript(bytes, manuscript, status: "draft", candidate: text)
+          else
+            draft_content(text, summary.updated)
+          end
+          replace_manuscript(path, file, bytes, replacement, result: :saved)
+        end || :conflict
+      end
+
+      create_draft(path, text, summary.updated)
+    rescue Errno::EEXIST
+      :conflict
+    rescue SystemCallError, IOError
+      :write_failed
+    end
+
+    def save_generated_summary(book, number:, text:, reference_time:)
+      return :conflict unless /\A(?!0000)[0-9]{4}\z/.match?(number) && safe_path?(book.directory, :directory?)
+
+      drafts = book.directory.join("drafts")
+      FileUtils.mkdir_p(drafts)
+      return :conflict unless safe_path?(drafts, :directory?)
+
+      occupied = drafts.children.any? do |path|
+        chapter_number = CHAPTER_FILE.match(path.basename.to_s)&.[](1)
+        chapter_number && chapter_number >= number
+      end
+      return :conflict if occupied
+
+      create_draft(drafts.join("#{number}_summary.txt"), text, reference_time)
+    rescue Errno::EEXIST
+      :conflict
+    rescue SystemCallError, IOError
+      :write_failed
+    end
+
     private
+
+    def book_directory(name)
+      children(@root).find { |path| path.basename.to_s == name }
+    end
+
+    def create_draft(path, text, reference_time)
+      Tempfile.create(".manuscript-write-", path.dirname.to_s, binmode: true) do |file|
+        file.write(draft_content(text, reference_time))
+        file.fsync
+        File.link(file.path, path)
+      end
+      :saved
+    end
+
+    def legacy_draft_content(bytes, text)
+      newline = bytes.include?("\r\n") ? "\r\n" : "\n"
+      manuscript = draft_content(text, nil).gsub(/\r?\n/, newline)
+      bytes.start_with?("\uFEFF".b) ? "\uFEFF#{manuscript}" : manuscript
+    end
+
+    def content_path(chapter)
+      directory = chapter.files["summary"]&.dirname
+      directory.join("#{chapter.number}.txt") if safe_path?(directory, :directory?)
+    end
+
+    def draft_content(text, reference_time)
+      now = Time.now
+      now = now.getlocal(reference_time.utc_offset) if reference_time
+      "status: draft\nupdated: #{now.iso8601}\n\n#{text}\n"
+    end
 
     def manuscript_from(bytes)
       text = bytes.dup.force_encoding(Encoding::UTF_8).scrub.delete_prefix("\uFEFF")
@@ -68,16 +216,23 @@ module NovelBrowser
       Manuscript.new(text: stream.read, status: status, updated: updated, revision: Digest::SHA256.hexdigest(bytes))
     end
 
-    def replace_manuscript(path, original, bytes, manuscript)
+    def updated_manuscript(bytes, manuscript, status:, candidate: nil)
       status_line, updated_line, body = bytes.split("\n", 3)
       updated = Time.now.getlocal(manuscript.updated.utc_offset).iso8601
-      replacement = [
-        status_line.sub("status: draft", "status: approved"),
+      if candidate
+        newline = updated_line.end_with?("\r") ? "\r\n" : "\n"
+        text = candidate.gsub(/\r?\n/, newline)
+        body = "#{newline}#{text}#{newline}".b
+      end
+      [
+        status_line.sub(/status: (draft|approved)/, "status: #{status}"),
         updated_line.sub(/\Aupdated: [^\r]+/, "updated: #{updated}"),
         body
       ].join("\n")
+    end
 
-      Tempfile.create(".manuscript-approval-", path.dirname.to_s, binmode: true) do |file|
+    def replace_manuscript(path, original, bytes, replacement, result:)
+      Tempfile.create(".manuscript-write-", path.dirname.to_s, binmode: true) do |file|
         file.write(replacement)
         file.chmod(original.stat.mode & 0o777)
         file.fsync
@@ -89,7 +244,7 @@ module NovelBrowser
 
         File.rename(file.path, path)
       end
-      :approved
+      result
     rescue SystemCallError, IOError
       :write_failed
     end
@@ -104,7 +259,7 @@ module NovelBrowser
       chapters = chapters_at(directory.join("drafts"))
       return if documents.empty? && chapters.empty? && !safe_path?(directory.join("drafts"), :directory?)
 
-      Book.new(name: directory.basename.to_s, chapters: chapters, documents: documents)
+      Book.new(name: directory.basename.to_s, directory: directory, chapters: chapters, documents: documents)
     end
 
     def chapters_at(directory)
@@ -123,7 +278,7 @@ module NovelBrowser
         end
         content_path = files["content"]
         status = open_text(content_path) { |file| read_header(file).first } if content_path != path
-        title = BOOK_TITLE.match(title_line.to_s)&.[](1) if title_line.to_s.valid_encoding?
+        title = Library.chapter_title(title_line)
         Chapter.new(number: number, title: title, files: files, status: status || "draft")
       end
     end

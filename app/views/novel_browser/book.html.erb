@@ -8,30 +8,61 @@
   <nav class="document-links" aria-label="设定资料">
     <% @book.documents.each_key do |key| %>
       <%= link_to NovelBrowser::Library::DOCUMENTS.fetch(key).last, novel_browser_document_path(@book.name, key) %>
+      <% if key == "outline" && @summary_batch_max.positive? %>
+        <button type="button" class="summary-batch-trigger" data-open-dialog="summary-batch-dialog" aria-haspopup="dialog" aria-controls="summary-batch-dialog">生成摘要</button>
+      <% end %>
     <% end %>
   </nav>
 <% end %>
 
-<div class="list-heading">
-  <h2>章节</h2>
-  <span><%= @book.chapters.size %> 章</span>
-</div>
+<% if @book.documents.key?("outline") && @summary_batch_max.positive? %>
+  <% content_for :head do %>
+    <%= javascript_include_tag novel_browser_asset("novel-browser-dialog.js"), defer: true %>
+  <% end %>
+  <dialog id="summary-batch-dialog" class="panel novel-dialog" aria-labelledby="summary-batch-title">
+    <h2 id="summary-batch-title">生成摘要</h2>
+    <p>从第 <%= @summary_batch_start %> 章开始，每次最多生成 20 章，逐章参考最近 20 章摘要。</p>
+    <%= form_with url: novel_browser_summary_batches_path(@book.name), method: :post, local: true do |form| %>
+      <%= form.hidden_field :start_number, value: @summary_batch_start %>
+      <%= form.label :count, "生成章数" %>
+      <%= form.number_field :count, min: 1, max: @summary_batch_max, step: 1, value: [10, @summary_batch_max].min, required: true, autofocus: true %>
+      <%= form.label :summary_batch_prompt, "补充提示词（可选）" %>
+      <%= form.text_area :summary_batch_prompt, maxlength: 2000, rows: 4 %>
+      <div class="novel-dialog-actions">
+        <button type="submit" formmethod="dialog" formnovalidate class="rewrite-discard">取消</button>
+        <%= form.submit "生成摘要", class: "rewrite-submit" %>
+      </div>
+    <% end %>
+  </dialog>
+<% end %>
+
+<h2 class="list-heading">章节</h2>
 <nav class="versions chapter-statuses" aria-label="章节状态">
   <% @statuses.each do |status, label| %>
     <%= link_to "#{label} (#{@counts.fetch(status)})", novel_browser_book_path(@book.name, status: status),
       aria: { current: status == @status ? "page" : nil } %>
   <% end %>
 </nav>
-<% if @chapters.empty? %>
+<% if @status == "imported" && !@imported_available %>
+  <p class="panel empty">查看已入库章节需要连接本机 PostgreSQL。</p>
+<% elsif @chapters.empty? %>
   <p class="panel empty">暂无<%= @statuses.fetch(@status) %>章节。</p>
 <% else %>
   <ul class="panel chapter-list">
     <% @chapters.each do |chapter| %>
       <li>
-        <%= link_to novel_browser_chapter_path(@book.name, chapter.number), class: "chapter-row" do %>
-          <span class="chapter-number"><%= chapter.number %></span>
-          <strong><%= chapter.title || "第 #{chapter.number.to_i} 章" %></strong>
-          <span class="file-types"><%= NovelBrowser::Library::VERSIONS.values_at(*chapter.files.keys).join(" · ") %></span>
+        <% if @status == "imported" %>
+          <%= link_to novel_browser_imported_chapter_path(@book.name, chapter.position), class: "chapter-row" do %>
+            <span class="chapter-number"><%= chapter.display_number.presence || format("%04d", chapter.position) %></span>
+            <strong><%= chapter.title %></strong>
+            <span class="file-types"><%= Chapter::PUBLICATION_STATUSES.fetch(chapter.status) %></span>
+          <% end %>
+        <% else %>
+          <%= link_to novel_browser_chapter_path(@book.name, chapter.number), class: "chapter-row" do %>
+            <span class="chapter-number"><%= chapter.number %></span>
+            <strong><%= chapter.title || "第 #{chapter.number.to_i} 章" %></strong>
+            <span class="file-types"><%= NovelBrowser::Library::VERSIONS.select { |key, _| chapter.files.key?(key) }.values.join(" · ") %></span>
+          <% end %>
         <% end %>
       </li>
     <% end %>

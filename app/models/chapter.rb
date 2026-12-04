@@ -8,7 +8,7 @@
 #  display_number :string
 #  position       :integer          not null
 #  published_at   :datetime
-#  status         :string           default("draft"), not null
+#  status         :string           default("unpublished"), not null
 #  summary        :text
 #  title          :string           not null
 #  created_at     :datetime         not null
@@ -25,11 +25,15 @@
 #  fk_rails_...  (novel_id => novels.id)
 #
 class Chapter < ApplicationRecord
+  PUBLICATION_STATUSES = { "unpublished" => "未发布", "published" => "已发布" }.freeze
+
   belongs_to :novel
   has_many :clue_sources
   has_many :clues, -> { distinct }, through: :clue_sources
 
-  enum :status, %w[draft published withdrawn].index_with(&:itself), validate: true
+  enum :status, PUBLICATION_STATUSES.keys.index_with(&:itself), validate: true
+
+  scope :for_novel_title, ->(title) { where(novel_id: Novel.where(title: title).select(:id)) }
 
   validates :title, presence: true
   validates :position, numericality: { only_integer: true, greater_than: 0 }, uniqueness: { scope: :novel_id }

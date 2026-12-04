@@ -1,3 +1,5 @@
+require "sidekiq/web"
+
 Rails.application.routes.draw do
   # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
 
@@ -6,12 +8,30 @@ Rails.application.routes.draw do
   get "up" => "rails/health#show", as: :rails_health_check
 
   constraints ->(request) { Rails.env.development? && request.local? } do
+    mount Sidekiq::Web => "/sidekiq"
+
     scope "novel-browser", controller: :novel_browser, format: false, constraints: { book: /[^\/]+/ } do
       get "/", action: :index, as: :novel_browser
       get "books/:book", action: :book, as: :novel_browser_book
+      post "books/:book/summary-batches", action: :create_summary_batch, as: :novel_browser_summary_batches
+      get "books/:book/summary-batches/:batch", action: :summary_batch, as: :novel_browser_summary_batch
       get "books/:book/chapters/:number", action: :chapter, as: :novel_browser_chapter
+      get "books/:book/imported-chapters/:position", action: :imported_chapter,
+        as: :novel_browser_imported_chapter, constraints: { position: /[1-9][0-9]*/ }
       post "books/:book/chapters/:number/:version/approval", action: :approve_manuscript,
         as: :novel_browser_manuscript_approval, constraints: { version: /summary|content|short/ }
+      post "books/:book/chapters/:number/content/import", action: :import_chapter,
+        as: :novel_browser_chapter_import
+      post "books/:book/chapters/:number/content/generations", action: :create_content_generation,
+        as: :novel_browser_content_generations
+      get "books/:book/chapters/:number/content/generations/:generation", action: :content_generation,
+        as: :novel_browser_content_generation
+      scope "books/:book/chapters/:number/:version/rewrites", constraints: { version: /summary|content/ } do
+        post "/", action: :create_manuscript_rewrite, as: :novel_browser_manuscript_rewrites
+        get ":rewrite", action: :manuscript_rewrite, as: :novel_browser_manuscript_rewrite
+        post ":rewrite/apply", action: :apply_manuscript_rewrite, as: :apply_novel_browser_manuscript_rewrite
+        post ":rewrite/discard", action: :discard_manuscript_rewrite, as: :discard_novel_browser_manuscript_rewrite
+      end
       get "books/:book/documents/:document", action: :document, as: :novel_browser_document
     end
   end

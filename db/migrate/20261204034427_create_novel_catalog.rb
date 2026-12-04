@@ -16,6 +16,7 @@ class CreateNovelCatalog < ActiveRecord::Migration[8.1]
       t.string :publication_status, null: false, default: "draft"
       t.timestamps
 
+      t.index :title, unique: true
       t.check_constraint "serialization_status IN ('ongoing', 'completed', 'hiatus', 'discontinued')",
         name: "novels_serialization_status_check"
       t.check_constraint "publication_status IN ('draft', 'published', 'archived')",

@@ -15,6 +15,7 @@
 # Indexes
 #
 #  index_novels_on_author_id  (author_id)
+#  index_novels_on_title      (title) UNIQUE
 #
 # Foreign Keys
 #
@@ -33,5 +34,5 @@ class Novel < ApplicationRecord
   enum :publication_status, %w[draft published archived].index_with(&:itself),
     prefix: true, validate: true
 
-  validates :title, presence: true
+  validates :title, presence: true, uniqueness: true
 end

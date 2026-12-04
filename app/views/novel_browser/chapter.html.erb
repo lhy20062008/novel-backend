@@ -1,4 +1,7 @@
 <% heading = @chapter.title || "第 #{@chapter.number.to_i} 章" %>
+<% can_rewrite = @manuscript&.rewritable?(@version) %>
+<% can_import = %i[new_chapter changed].include?(@import_state) %>
+<% rewrite_label = "修改#{@versions.fetch(@version)}" if can_rewrite %>
 <% content_for :title, "#{heading} · #{@book.name}" %>
 <%= render "book_link", book: @book %>
 <div class="reader-heading">
@@ -17,16 +20,35 @@
   <% if @manuscript.nil? %>
     <p class="empty">文件尚未生成。</p>
   <% else %>
-    <p class="manuscript-meta">
-      <% if @manuscript.status %>
-        <span><%= @manuscript.status == "approved" ? "已通过审核" : "草稿" %></span>
-        <span>更新于 <time datetime="<%= @manuscript.updated.iso8601 %>"><%= @manuscript.updated.strftime("%Y-%m-%d %H:%M:%S") %></time></span>
-      <% end %>
-      <span><%= number_with_delimiter(@manuscript.word_count) %> 字</span>
-    </p>
-    <% if @manuscript.status == "draft" && @manuscript.word_count.positive? %>
-      <%= button_to "审核通过", novel_browser_manuscript_approval_path(@book.name, @chapter.number, @version), method: :post,
-        params: { revision: @manuscript.revision }, form: { class: "manuscript-approval" } %>
+    <div class="manuscript-header">
+      <p class="manuscript-meta">
+        <% if @manuscript.status %>
+          <span><%= @manuscript.status == "approved" ? "已审核" : "草稿" %></span>
+          <span>更新于 <time datetime="<%= @manuscript.updated.iso8601 %>"><%= @manuscript.updated.strftime("%Y-%m-%d %H:%M:%S") %></time></span>
+        <% end %>
+        <span><%= number_with_delimiter(@manuscript.word_count) %> 字</span>
+        <% if @chapter_publication_status %>
+          <span>发布状态：<%= Chapter::PUBLICATION_STATUSES.fetch(@chapter_publication_status) %></span>
+        <% end %>
+      </p>
+      <%= render "chapter_import" if @import_state && !can_import %>
+    </div>
+    <% can_approve = @manuscript.status == "draft" && @manuscript.word_count.positive? %>
+    <% if can_rewrite || can_import || can_approve || @can_generate_content %>
+      <div class="manuscript-actions">
+        <% if can_rewrite %>
+          <button type="button" class="rewrite-submit" data-open-dialog="manuscript-rewrite-dialog" aria-haspopup="dialog" aria-controls="manuscript-rewrite-dialog"><%= rewrite_label %></button>
+        <% end %>
+        <%= render "chapter_import" if can_import %>
+        <% if can_approve %>
+          <%= button_to "审核通过", novel_browser_manuscript_approval_path(@book.name, @chapter.number, @version), method: :post,
+            params: { revision: @manuscript.revision }, class: "rewrite-submit", form: { class: "manuscript-approval" } %>
+        <% end %>
+        <% if @can_generate_content %>
+          <%= button_to "生成正文", novel_browser_content_generations_path(@book.name, @chapter.number), method: :post,
+            params: { revision: @manuscript.content_revision }, class: "rewrite-submit" %>
+        <% end %>
+      </div>
     <% end %>
     <% if @manuscript.text.strip.empty? %>
       <p class="empty">此文件暂无内容。</p>
@@ -36,11 +58,29 @@
   <% end %>
 </article>
 
+<% if can_rewrite %>
+  <% content_for :head do %>
+    <%= javascript_include_tag novel_browser_asset("novel-browser-dialog.js"), defer: true %>
+  <% end %>
+  <dialog id="manuscript-rewrite-dialog" class="panel novel-dialog" aria-labelledby="manuscript-rewrite-title">
+    <h2 id="manuscript-rewrite-title"><%= rewrite_label %></h2>
+    <%= form_with url: novel_browser_manuscript_rewrites_path(@book.name, @chapter.number, @version), method: :post, local: true do |form| %>
+      <%= form.hidden_field :revision, value: @manuscript.revision %>
+      <%= form.label :rewrite_instruction, "修改意见" %>
+      <%= form.text_area :rewrite_instruction, required: true, maxlength: 2000, rows: 4, autofocus: true %>
+      <div class="novel-dialog-actions">
+        <button type="submit" formmethod="dialog" formnovalidate class="rewrite-discard">取消</button>
+        <%= form.submit "生成候选稿", class: "rewrite-submit" %>
+      </div>
+    <% end %>
+  </dialog>
+<% end %>
+
 <nav class="chapter-navigation" aria-label="相邻章节">
   <% if @previous %>
     <%= link_to "上一章", novel_browser_chapter_path(@book.name, @previous.number, version: @version) %>
   <% end %>
-  <%= link_to "章节目录", novel_browser_book_path(@book.name, status: @chapter.status, page: @directory_page) %>
+  <%= link_to "章节目录", novel_browser_book_path(@book.name, status: @directory_status, page: @directory_page) %>
   <% if @next %>
     <%= link_to "下一章", novel_browser_chapter_path(@book.name, @next.number, version: @version) %>
   <% end %>

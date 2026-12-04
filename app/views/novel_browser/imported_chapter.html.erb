@@ -1,0 +1,34 @@
+<% content_for :title, "#{@chapter.title} · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<div class="reader-heading">
+  <span class="chapter-number">第 <%= @chapter.position %> 章 · 已入库</span>
+  <h1><%= @chapter.title %></h1>
+</div>
+
+<nav class="versions" aria-label="章节版本">
+  <% NovelBrowser::Library::VERSIONS.each do |key, label| %>
+    <%= link_to label, novel_browser_imported_chapter_path(@book.name, @chapter.position, version: key),
+      aria: { current: key == @version ? "page" : nil } %>
+  <% end %>
+</nav>
+
+<article class="panel reader">
+  <div class="manuscript-header">
+    <p class="manuscript-meta">发布状态：<%= Chapter::PUBLICATION_STATUSES.fetch(@chapter.status) %></p>
+  </div>
+  <% if @text.present? %>
+    <div class="manuscript"><%= @text %></div>
+  <% else %>
+    <p class="empty">此版本暂无入库内容。</p>
+  <% end %>
+</article>
+
+<nav class="chapter-navigation" aria-label="相邻章节">
+  <% if @previous %>
+    <%= link_to "上一章", novel_browser_imported_chapter_path(@book.name, @previous, version: @version) %>
+  <% end %>
+  <%= link_to "已入库章节", novel_browser_book_path(@book.name, status: "imported", page: @directory_page) %>
+  <% if @next %>
+    <%= link_to "下一章", novel_browser_imported_chapter_path(@book.name, @next, version: @version) %>
+  <% end %>
+</nav>

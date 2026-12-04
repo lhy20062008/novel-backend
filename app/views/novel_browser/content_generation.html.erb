@@ -1,0 +1,16 @@
+<% content_for :title, "生成正文 · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<h1>生成第 <%= @chapter.number.to_i %> 章正文</h1>
+
+<% if @generation["status"] == "failed" %>
+  <p class="panel empty" role="alert"><%= @generation.fetch("error") %></p>
+<% else %>
+  <% content_for :head do %>
+    <meta http-equiv="refresh" content="4">
+  <% end %>
+  <p class="panel empty" role="status"><%= @generation["status"] == "queued" ? "等待本机 Worker 领取任务…" : "本地 Codex 正在生成正文…" %></p>
+<% end %>
+
+<nav class="chapter-navigation" aria-label="返回摘要">
+  <%= link_to "返回摘要", novel_browser_chapter_path(@book.name, @chapter.number) %>
+</nav>

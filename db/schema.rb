@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_04_034429) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_034431) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -30,7 +30,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_034429) do
     t.text "content"
     t.text "summary"
     t.text "content_short"
-    t.string "status", default: "draft", null: false
+    t.string "status", default: "unpublished", null: false
     t.datetime "published_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
@@ -38,7 +38,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_034429) do
     t.index ["novel_id", "position"], name: "index_chapters_on_novel_id_and_position", unique: true
     t.check_constraint "\"position\" > 0", name: "chapters_position_positive"
     t.check_constraint "status::text <> 'published'::text OR published_at IS NOT NULL AND content IS NOT NULL AND content ~ '[^[:space:]]'::text", name: "chapters_published_fields_check"
-    t.check_constraint "status::text = ANY (ARRAY['draft'::character varying, 'published'::character varying, 'withdrawn'::character varying]::text[])", name: "chapters_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['unpublished'::character varying, 'published'::character varying]::text[])", name: "chapters_status_check"
   end
 
   create_table "characters", force: :cascade do |t|
@@ -125,6 +125,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_034429) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["author_id"], name: "index_novels_on_author_id"
+    t.index ["title"], name: "index_novels_on_title", unique: true
     t.check_constraint "publication_status::text = ANY (ARRAY['draft'::character varying, 'published'::character varying, 'archived'::character varying]::text[])", name: "novels_publication_status_check"
     t.check_constraint "serialization_status::text = ANY (ARRAY['ongoing'::character varying, 'completed'::character varying, 'hiatus'::character varying, 'discontinued'::character varying]::text[])", name: "novels_serialization_status_check"
   end

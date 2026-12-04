@@ -1,0 +1,54 @@
+<% content_for :title, "#{@rewrite_label}改稿 · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<h1>第 <%= @chapter.number.to_i %> 章<%= @rewrite_label %>改稿</h1>
+
+<% status = @rewrite.fetch("status") %>
+<% if %w[queued running].include?(status) %>
+  <% content_for :head do %>
+    <meta http-equiv="refresh" content="4">
+  <% end %>
+  <p class="panel empty" role="status"><%= @rewrite["status"] == "queued" ? "等待本机 Worker 领取任务…" : "本地 Codex 正在生成候选稿…" %></p>
+<% elsif status == "ready" %>
+  <% content_for :head do %>
+    <%= javascript_include_tag novel_browser_asset("novel-browser-copy.js"), defer: true %>
+  <% end %>
+  <% if @apply_error %>
+    <p class="panel empty" role="alert"><%= @apply_error %></p>
+  <% end %>
+  <div class="rewrite-comparison">
+    <% { "original" => "原#{@rewrite_label}", "candidate" => "候选稿" }.each do |key, label| %>
+      <section class="panel reader">
+        <div class="rewrite-panel-heading">
+          <h2><%= label %></h2>
+          <div class="rewrite-copy">
+            <span class="rewrite-copy-status" role="status"></span>
+            <button type="button" class="rewrite-copy-button" data-copy-target="rewrite-<%= key %>" aria-label="复制<%= label %>" title="复制<%= label %>">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <rect x="8" y="8" width="12" height="12" rx="2" />
+                <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="rewrite-<%= key %>" class="manuscript"><%= @rewrite.fetch(key) %></div>
+      </section>
+    <% end %>
+  </div>
+  <% if @version == "summary" && @chapter.files.key?("content") %>
+    <p>本章已有正文。应用候选稿后，请复核正文与新摘要是否一致。</p>
+  <% end %>
+  <div class="rewrite-actions">
+    <%= button_to "应用候选稿", apply_novel_browser_manuscript_rewrite_path(@book.name, @chapter.number, @version, @rewrite.fetch("id")), class: "rewrite-submit" %>
+    <%= button_to "丢弃候选稿", discard_novel_browser_manuscript_rewrite_path(@book.name, @chapter.number, @version, @rewrite.fetch("id")), class: "rewrite-discard" %>
+  </div>
+<% elsif status == "failed" %>
+  <p class="panel empty" role="alert"><%= @rewrite.fetch("error") %></p>
+<% elsif status == "applied" %>
+  <p class="panel empty">候选稿已应用，<%= @rewrite_label %>等待审核。</p>
+<% elsif status == "discarded" %>
+  <p class="panel empty">候选稿已丢弃。</p>
+<% end %>
+
+<nav class="chapter-navigation" aria-label="返回<%= @rewrite_label %>">
+  <%= link_to "返回#{@rewrite_label}", @rewrite_back_path %>
+</nav>

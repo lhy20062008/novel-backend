@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= content_for?(:title) ? yield(:title) : "本地小说" %></title>
-    <%= stylesheet_link_tag "/novel-browser.css" %>
+    <%= stylesheet_link_tag novel_browser_asset("novel-browser.css") %>
+    <%= yield :head %>
   </head>
   <body>
     <header class="site-header">
