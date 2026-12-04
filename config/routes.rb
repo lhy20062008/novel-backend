@@ -13,6 +13,11 @@ Rails.application.routes.draw do
     scope "novel-browser", controller: :novel_browser, format: false, constraints: { book: /[^\/]+/ } do
       get "/", action: :index, as: :novel_browser
       get "books/:book", action: :book, as: :novel_browser_book
+      get "books/:book/writing-tasks", action: :writing_log, as: :novel_browser_writing_log
+      post "books/:book/writing-tasks", action: :create_writing_task, as: :novel_browser_writing_tasks
+      get "books/:book/writing-tasks/:id", action: :writing_task, as: :novel_browser_writing_task
+      get "books/:book/writing-tasks/:id/audit-logs", action: :writing_audit_logs, as: :novel_browser_writing_audit_logs
+      post "books/:book/writing-tasks/:id/resume", action: :resume_writing_task, as: :resume_novel_browser_writing_task
       post "books/:book/summary-batches", action: :create_summary_batch, as: :novel_browser_summary_batches
       get "books/:book/summary-batches/:batch", action: :summary_batch, as: :novel_browser_summary_batch
       get "books/:book/chapters/:number", action: :chapter, as: :novel_browser_chapter

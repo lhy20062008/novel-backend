@@ -10,6 +10,7 @@ class NovelContentGenerationJob < ApplicationJob
     library = NovelBrowser::Library.new
     book = library.find_book(task.fetch("book"))
     chapter = book&.chapters&.find { |entry| entry.number == task.fetch("chapter") }
+    NovelBrowser::ChapterImport.ensure_unimported!(task.fetch("book"), task.fetch("chapter"))
     summary = library.read_manuscript(chapter.files["summary"]) if chapter
     unless summary&.content_revision == task.fetch("revision") && library.content_vacant?(chapter)
       raise NovelBrowser::LocalCodex::Error, "摘要已修改或正文已有内容，请刷新章节查看。"
@@ -18,7 +19,10 @@ class NovelContentGenerationJob < ApplicationJob
     text = NovelBrowser::LocalCodex.new.write_content(number: chapter.number,
       context: writing_context(library, book, chapter), summary: summary.text)
 
-    case library.save_generated_content(chapter, revision: task.fetch("revision"), text: text)
+    result = NovelBrowser::ChapterImport.with_unimported(book.name, chapter.number) do
+      library.save_generated_content(chapter, revision: task.fetch("revision"), text: text)
+    end
+    case result
     when :saved
       repository.save(task.merge("status" => "saved"))
     when :conflict
@@ -26,7 +30,7 @@ class NovelContentGenerationJob < ApplicationJob
     when :write_failed
       raise NovelBrowser::LocalCodex::Error, "无法保存正文，请检查稿件目录的写入权限。"
     end
-  rescue NovelBrowser::LocalCodex::Error => error
+  rescue NovelBrowser::LocalCodex::Error, NovelBrowser::ChapterImport::AlreadyImported => error
     repository.save(task.merge("status" => "failed", "error" => error.message))
   rescue StandardError
     if task

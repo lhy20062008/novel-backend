@@ -40,6 +40,15 @@ main > .empty { margin-top: 1.25rem; }
 .chapter-list li + li { border-top: 1px solid var(--line); }
 .chapter-row { display: grid; grid-template-columns: 3.3rem minmax(0, 1fr) auto; align-items: baseline; gap: .25rem .65rem; padding: .8rem 1rem; }
 .chapter-row strong { overflow-wrap: anywhere; }
+.writing-task-list, .audit-log-list { margin-top: .75rem; }
+.writing-task-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.writing-audit-link { margin: .5rem 1rem .5rem 0; font-size: .875rem; }
+.audit-log-list li { padding: .75rem 1rem; }
+.audit-log-list summary { color: var(--accent); cursor: pointer; }
+.audit-log-list dl { margin: .5rem 0 0; }
+.audit-log-list dt { font-weight: 600; }
+.audit-log-list dd { margin: 0 0 .75rem; }
+.audit-log-list pre { margin: .2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .chapter-number { font-variant-numeric: tabular-nums; }
 .reader-heading:has(.chapter-number) h1 { margin-top: .15rem; }
 .versions { gap: .35rem; margin-top: 1.25rem; }

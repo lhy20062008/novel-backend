@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_04_034431) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -115,6 +115,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_034431) do
     t.check_constraint "jsonb_typeof(properties) = 'object'::text", name: "novel_elements_properties_object"
   end
 
+  create_table "novel_writing_audit_logs", force: :cascade do |t|
+    t.bigint "novel_writing_task_id", null: false
+    t.string "event", null: false
+    t.string "phase", null: false
+    t.integer "position"
+    t.jsonb "details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["novel_writing_task_id"], name: "index_novel_writing_audit_logs_on_novel_writing_task_id"
+  end
+
+  create_table "novel_writing_tasks", force: :cascade do |t|
+    t.bigint "novel_id", null: false
+    t.string "status", default: "pending", null: false
+    t.string "phase", default: "summary", null: false
+    t.integer "chapter_count", default: 5, null: false
+    t.integer "start_position", null: false
+    t.text "prompt", default: "", null: false
+    t.jsonb "progress", default: {}, null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["novel_id"], name: "index_novel_writing_tasks_on_active_novel", unique: true, where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'inprogress'::character varying])::text[]))"
+    t.index ["novel_id"], name: "index_novel_writing_tasks_on_novel_id"
+    t.check_constraint "chapter_count >= 1 AND chapter_count <= 20 AND start_position > 0 AND (start_position + chapter_count - 1) <= 9999", name: "novel_writing_tasks_chapter_range_check"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'inprogress'::character varying, 'finished'::character varying, 'failed'::character varying]::text[])", name: "novel_writing_tasks_status_check"
+  end
+
   create_table "novels", force: :cascade do |t|
     t.bigint "author_id", null: false
     t.string "title", null: false
@@ -151,5 +179,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_034431) do
   add_foreign_key "clues", "novels"
   add_foreign_key "novel_elements", "chapters", column: ["novel_id", "first_appearance_chapter_id"], primary_key: ["novel_id", "id"], on_delete: :restrict
   add_foreign_key "novel_elements", "novels"
+  add_foreign_key "novel_writing_audit_logs", "novel_writing_tasks"
+  add_foreign_key "novel_writing_tasks", "novels"
   add_foreign_key "novels", "authors", on_delete: :restrict
 end

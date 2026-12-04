@@ -1,0 +1,48 @@
+<% content_for :title, "审计日志 · 写作任务 ##{@writing_task.id}" %>
+<nav class="breadcrumb" aria-label="所在位置">
+  <%= link_to @book.name, novel_browser_book_path(@book.name) %>
+  <span aria-hidden="true">/</span>
+  <%= link_to "写作日志", novel_browser_writing_log_path(@book.name) %>
+  <span aria-hidden="true">/</span>
+  <%= link_to "任务 ##{@writing_task.id}", novel_browser_writing_task_path(@book.name, @writing_task) %>
+</nav>
+<h1>审计日志</h1>
+
+<% if @audit_logs.empty? %>
+  <p class="panel empty">此任务暂无审计日志。</p>
+<% else %>
+  <% phases = { "summary" => "摘要", "content" => "正文", "final_review" => "整体审核", "importing" => "入库" } %>
+  <% events = {
+    "queued" => "任务已提交", "started" => "任务开始", "resumed" => "继续任务", "enqueue_failed" => "入队失败",
+    "sources_captured" => "已读取本地稿件", "phase_started" => "进入阶段", "existing_manuscript" => "使用已有稿件",
+    "generated" => "已生成", "changes_requested" => "需修改", "revised" => "已改稿", "passed" => "审核通过",
+    "accepted_after_limit" => "达到修改上限，保留当前稿件", "batch_reviewed" => "已完成整体审核",
+    "invalid_revision_ignored" => "已忽略无效改稿", "rejected" => "已拒绝", "skipped" => "已跳过",
+    "imported" => "章节已入库", "manuscript_sync" => "同步本地稿件", "finished" => "任务完成", "failed" => "任务失败"
+  } %>
+  <ol class="panel chapter-list audit-log-list">
+    <% @audit_logs.each do |log| %>
+      <li>
+        <div class="manuscript-meta">
+          <%= time_tag log.created_at, log.created_at.to_time.getlocal.strftime("%Y-%m-%d %H:%M:%S") %>
+          <span><%= phases.fetch(log.phase, log.phase) %></span>
+          <% if log.position %>
+            <span>第 <%= format("%04d", log.position) %> 章</span>
+          <% end %>
+        </div>
+        <strong><%= events.fetch(log.event, log.event) %></strong>
+        <% if log.details.present? %>
+          <details>
+            <summary>查看记录内容</summary>
+            <dl>
+              <% log.details.each do |key, value| %>
+                <dt><%= key %></dt>
+                <dd><pre><%= value.is_a?(String) ? value : JSON.pretty_generate(value) %></pre></dd>
+              <% end %>
+            </dl>
+          </details>
+        <% end %>
+      </li>
+    <% end %>
+  </ol>
+<% end %>

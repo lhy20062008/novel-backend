@@ -34,11 +34,15 @@
       </section>
     <% end %>
   </div>
-  <% if @version == "summary" && @chapter.files.key?("content") %>
+  <% if @chapter_imported %>
+    <p>此章节已入库，候选稿仅供查看。</p>
+  <% elsif @version == "summary" && @chapter.files.key?("content") %>
     <p>本章已有正文。应用候选稿后，请复核正文与新摘要是否一致。</p>
   <% end %>
   <div class="rewrite-actions">
-    <%= button_to "应用候选稿", apply_novel_browser_manuscript_rewrite_path(@book.name, @chapter.number, @version, @rewrite.fetch("id")), class: "rewrite-submit" %>
+    <% unless @chapter_imported %>
+      <%= button_to "应用候选稿", apply_novel_browser_manuscript_rewrite_path(@book.name, @chapter.number, @version, @rewrite.fetch("id")), class: "rewrite-submit" %>
+    <% end %>
     <%= button_to "丢弃候选稿", discard_novel_browser_manuscript_rewrite_path(@book.name, @chapter.number, @version, @rewrite.fetch("id")), class: "rewrite-discard" %>
   </div>
 <% elsif status == "failed" %>

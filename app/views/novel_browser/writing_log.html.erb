@@ -1,0 +1,22 @@
+<% content_for :title, "写作日志 · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<h1>写作日志</h1>
+
+<% if @writing_tasks.empty? %>
+  <p class="panel empty">暂无自动写作任务。</p>
+<% else %>
+  <% statuses = { "pending" => "等待执行", "inprogress" => "运行中", "finished" => "已完成", "failed" => "执行失败" } %>
+  <ul class="panel chapter-list writing-task-list">
+    <% @writing_tasks.each do |task| %>
+      <li>
+        <%= link_to novel_browser_writing_task_path(@book.name, task), class: "chapter-row" do %>
+          <span class="chapter-number">#<%= task.id %></span>
+          <strong><%= task.target_positions.map { |position| format("%04d", position) }.join("、") %></strong>
+          <span class="file-types"><%= statuses.fetch(task.status) %> · 耗时 <%= writing_duration(task) %></span>
+        <% end %>
+        <%= link_to "查看审计日志", novel_browser_writing_audit_logs_path(@book.name, task), class: "writing-audit-link",
+          aria: { label: "查看任务 ##{task.id} 的审计日志" } %>
+      </li>
+    <% end %>
+  </ul>
+<% end %>

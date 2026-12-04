@@ -1,6 +1,6 @@
 <% heading = @chapter.title || "第 #{@chapter.number.to_i} 章" %>
-<% can_rewrite = @manuscript&.rewritable?(@version) %>
-<% can_import = %i[new_chapter changed].include?(@import_state) %>
+<% can_rewrite = !@chapter_imported && @manuscript&.rewritable?(@version) %>
+<% can_import = @import_state == :new_chapter %>
 <% rewrite_label = "修改#{@versions.fetch(@version)}" if can_rewrite %>
 <% content_for :title, "#{heading} · #{@book.name}" %>
 <%= render "book_link", book: @book %>
@@ -33,7 +33,7 @@
       </p>
       <%= render "chapter_import" if @import_state && !can_import %>
     </div>
-    <% can_approve = @manuscript.status == "draft" && @manuscript.word_count.positive? %>
+    <% can_approve = !@chapter_imported && @manuscript.status == "draft" && @manuscript.word_count.positive? %>
     <% if can_rewrite || can_import || can_approve || @can_generate_content %>
       <div class="manuscript-actions">
         <% if can_rewrite %>

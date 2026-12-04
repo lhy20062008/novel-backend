@@ -1,9 +1,48 @@
 module NovelBrowser
   class ChapterImport
     class StaleManuscript < StandardError; end
+    class MetadataNotUpdated < StandardError; end
+    class AlreadyImported < StandardError
+      def initialize
+        super("此章节已入库，网页稿件为只读。")
+      end
+    end
+
+    def self.ensure_unimported!(title, number)
+      return unless local_database?
+
+      imported = Chapter.uncached { Chapter.for_novel_title(title).exists?(position: number.to_i) }
+      raise AlreadyImported if imported
+    end
+
+    def self.with_unimported(title, number)
+      with_manuscript_lock(title, number) do
+        ensure_unimported!(title, number)
+        yield
+      end
+    end
+
+    def self.with_manuscript_lock(title, number)
+      return yield unless local_database?
+
+      Chapter.transaction do
+        # Serialize filesystem writes and imports even before a Novel record exists.
+        connection = Chapter.lease_connection
+        key = connection.quote([ "novel_browser_chapter", title, number.to_i ].to_json)
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(#{key}, 0))")
+        yield
+      end
+    end
 
     def self.eligible?(manuscript)
       manuscript&.status == "approved" && manuscript.word_count.positive?
+    end
+
+    def self.chapter_attributes(position:, content:, summary: nil, content_short: nil)
+      title = Library.chapter_title(content.lines.first) ||
+        Library.chapter_title(summary&.lines&.first) || "第 #{position} 章"
+      { title: title, display_number: format("%04d", position), content: content,
+        summary: summary.presence, content_short: content_short.presence }.compact
     end
 
     def self.local_database?
@@ -21,29 +60,40 @@ module NovelBrowser
       @position = chapter.number.to_i
     end
 
-    def state(manuscript)
-      record = Novel.find_by(title: @title)&.chapters&.find_by(position: @position)
-      return [ :new_chapter, nil ] unless record
+    def import!(revision:)
+      self.class.ensure_unimported!(@title, @position)
+      current_manuscript!(revision)
+      record, content, summary = persist!(revision)
+      failures = { "content" => content, "summary" => summary }.filter_map do |version, manuscript|
+        next unless manuscript&.text.present?
 
-      record.assign_attributes(attributes(manuscript))
-      [ record.has_changes_to_save? ? :changed : :imported, record.status ]
+        result = @library.stamp_imported_manuscript(@chapter, version: version, revision: manuscript.revision,
+          imported_at: record.created_at, utc_offset: content.updated.utc_offset)
+        Library::VERSIONS.fetch(version) unless result == :approved
+      end
+      if failures.any?
+        raise MetadataNotUpdated, "章节已入库，但#{failures.join('、')}的审核状态或更新时间未能同步。请检查文件是否已修改或不可写。"
+      end
+
+      record
     end
 
-    def import!(revision:)
-      current_manuscript!(revision)
+    private
+
+    def persist!(revision)
       retried = false
       begin
         Novel.transaction(requires_new: true) do
-          novel = Novel.find_by(title: @title)
-          novel ||= Novel.create!(title: @title, author: Author.find_or_create_by!(name: "佚名"))
-          novel.with_lock do
-            manuscript = current_manuscript!(revision)
-            record = novel.chapters.find_or_initialize_by(position: @position)
-            record.assign_attributes(attributes(manuscript))
-            if record.has_changes_to_save?
-              record.status = :unpublished
-              record.published_at = nil
-              record.save!
+          self.class.with_unimported(@title, @position) do
+            novel = Novel.find_by(title: @title)
+            novel ||= Novel.create!(title: @title, author: Author.find_or_create_by!(name: "佚名"))
+            novel.with_lock do
+              content = current_manuscript!(revision)
+              summary = @library.read_manuscript(@chapter.files["summary"])
+              attributes = self.class.chapter_attributes(position: @position, content: content.text,
+                summary: summary&.text, content_short: @library.read_manuscript(@chapter.files["short"])&.text)
+              record = novel.chapters.create!(**attributes, position: @position, status: :unpublished)
+              [ record, content, summary ]
             end
           end
         end
@@ -58,24 +108,11 @@ module NovelBrowser
       end
     end
 
-    private
-
     def current_manuscript!(revision)
       manuscript = @library.read_manuscript(@chapter.files["content"])
       return manuscript if self.class.eligible?(manuscript) && manuscript.revision == revision
 
       raise StaleManuscript, "正文已变更或尚未通过审核，请刷新正文页。"
-    end
-
-    def attributes(manuscript)
-      attributes = { display_number: @chapter.number, content: manuscript.text }
-      { "summary" => :summary, "short" => :content_short }.each do |version, column|
-        text = @library.read_manuscript(@chapter.files[version])&.text
-        attributes[column] = text if text.present?
-      end
-      attributes[:title] = Library.chapter_title(manuscript.text.lines.first) ||
-        Library.chapter_title(attributes[:summary]&.lines&.first) || "第 #{@position} 章"
-      attributes
     end
   end
 end

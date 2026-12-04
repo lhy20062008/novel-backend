@@ -25,6 +25,7 @@ class Novel < ApplicationRecord
   belongs_to :author
 
   has_many :chapters
+  has_many :novel_writing_tasks
   has_many :characters
   has_many :novel_elements
   has_many :clues

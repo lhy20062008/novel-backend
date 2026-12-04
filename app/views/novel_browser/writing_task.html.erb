@@ -1,0 +1,30 @@
+<% task = @writing_task %>
+<% content_for :title, "自动写作 · #{params[:book]}" %>
+<% if task.pending? || task.inprogress? %>
+  <% content_for :head do %>
+    <meta http-equiv="refresh" content="5">
+  <% end %>
+<% end %>
+<h1>自动写作</h1>
+<section class="panel reader">
+  <p>《<%= params[:book] %>》目标章号 <%= task.target_positions.map { |position| format("%04d", position) }.join("、") %></p>
+  <p role="status"><%= { "pending" => "等待执行", "inprogress" => "运行中", "finished" => "已完成", "failed" => "执行失败" }.fetch(task.status) %></p>
+  <p>阶段 <%= { "summary" => "摘要", "content" => "正文", "final_review" => "整体审核", "importing" => "入库" }.fetch(task.phase) %></p>
+  <p>耗时 <%= writing_duration(task) %></p>
+  <% skipped = task.checkpoints.values.count { |entry| entry["skipped"] } %>
+  <% rejected = task.checkpoints.values.count { |entry| entry["rejected"] && !entry["skipped"] } %>
+  <% legacy_rejections = "拒绝 #{rejected} 章，" if rejected.positive? %>
+  <% if task.finished? %>
+    <p>入库 <%= task.chapter_count - rejected - skipped %> 章，<%= legacy_rejections %>跳过 <%= skipped %> 章。</p>
+    <%= link_to "查看已入库章节", novel_browser_book_path(params[:book], status: "imported") %>
+  <% else %>
+    <p>摘要已审核 <%= task.checkpoints.values.count { |entry| entry["summary_passed"] && !entry["skipped"] } %> 章，正文已审核 <%= task.checkpoints.values.count { |entry| entry["content_passed"] && !entry["skipped"] } %> 章，<%= legacy_rejections %>跳过 <%= skipped %> 章。</p>
+  <% end %>
+  <% if task.failed? %>
+    <%= button_to "继续任务", resume_novel_browser_writing_task_path(params[:book], task), class: "rewrite-submit" %>
+  <% end %>
+</section>
+<nav class="chapter-navigation" aria-label="返回">
+  <%= link_to "返回写作日志", novel_browser_writing_log_path(params[:book]) %>
+  <%= link_to "返回章节目录", novel_browser_book_path(params[:book]) %>
+</nav>

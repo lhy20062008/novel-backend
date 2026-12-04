@@ -16,6 +16,15 @@ module NovelBrowser
       def next_chapter_number(database_position: nil)
         [ chapters.last&.number.to_i, database_position.to_i ].max + 1
       end
+
+      def unimported_chapters(positions)
+        chapters.reject { |chapter| positions.include?(chapter.number.to_i) }
+      end
+
+      def writing_positions(imported, limit:)
+        start = unimported_chapters(imported).first&.number&.to_i || next_chapter_number(database_position: imported.max)
+        (start..9_999).lazy.reject { |position| imported.include?(position) }.first(limit)
+      end
     end
     Chapter = Data.define(:number, :title, :files, :status)
     Manuscript = Data.define(:text, :status, :updated, :revision) do
@@ -94,6 +103,46 @@ module NovelBrowser
 
         replace_manuscript(path, file, bytes, updated_manuscript(bytes, manuscript, status: "approved"), result: :approved)
       end || :not_found
+    end
+
+    def stamp_imported_manuscript(chapter, version:, revision:, imported_at:, utc_offset:, text: nil)
+      path = chapter.files[version]
+      open_text(path, encoding: "ASCII-8BIT") do |file|
+        next :write_failed unless file.flock(File::LOCK_EX)
+
+        bytes = file.read
+        manuscript = manuscript_from(bytes)
+        next :conflict unless manuscript.revision == revision
+
+        replacement = if manuscript.status && text.nil?
+          updated_manuscript(bytes, manuscript, status: "approved", at: imported_at)
+        else
+          bom = "\uFEFF".b
+          prefix = bytes.start_with?(bom) ? bom : "".b
+          newline = bytes.include?("\r\n") ? "\r\n" : "\n"
+          header = import_header(imported_at, manuscript.updated&.utc_offset || utc_offset, newline)
+          prefix + header.b + (text.nil? ? bytes.delete_prefix(bom) : text.b)
+        end
+        replace_manuscript(path, file, bytes, replacement, result: :approved)
+      end || :not_found
+    rescue SystemCallError, IOError
+      :write_failed
+    end
+
+    def create_imported_manuscript(book, number:, version:, imported_at:, utc_offset:, text:)
+      return :conflict unless /\A(?!0000)[0-9]{4}\z/.match?(number) && safe_path?(book.directory, :directory?)
+
+      filename = { "summary" => "#{number}_summary.txt", "content" => "#{number}.txt" }.fetch(version)
+      drafts = book.directory.join("drafts")
+      FileUtils.mkdir_p(drafts)
+      return :conflict unless safe_path?(drafts, :directory?)
+
+      create_manuscript(drafts.join(filename), import_header(imported_at, utc_offset, "\n") + text)
+      :approved
+    rescue Errno::EEXIST
+      :conflict
+    rescue SystemCallError, IOError
+      :write_failed
     end
 
     def apply_rewrite(chapter, version:, revision:, candidate:)
@@ -184,12 +233,21 @@ module NovelBrowser
     end
 
     def create_draft(path, text, reference_time)
+      create_manuscript(path, draft_content(text, reference_time))
+      :saved
+    end
+
+    def create_manuscript(path, bytes)
       Tempfile.create(".manuscript-write-", path.dirname.to_s, binmode: true) do |file|
-        file.write(draft_content(text, reference_time))
+        file.write(bytes)
         file.fsync
         File.link(file.path, path)
       end
-      :saved
+    end
+
+    def import_header(imported_at, utc_offset, newline)
+      timestamp = imported_at.to_time.getlocal(utc_offset).iso8601
+      [ "status: approved", "updated: #{timestamp}", "", "" ].join(newline)
     end
 
     def legacy_draft_content(bytes, text)
@@ -216,9 +274,9 @@ module NovelBrowser
       Manuscript.new(text: stream.read, status: status, updated: updated, revision: Digest::SHA256.hexdigest(bytes))
     end
 
-    def updated_manuscript(bytes, manuscript, status:, candidate: nil)
+    def updated_manuscript(bytes, manuscript, status:, candidate: nil, at: Time.now)
       status_line, updated_line, body = bytes.split("\n", 3)
-      updated = Time.now.getlocal(manuscript.updated.utc_offset).iso8601
+      updated = at.to_time.getlocal(manuscript.updated.utc_offset).iso8601
       if candidate
         newline = updated_line.end_with?("\r") ? "\r\n" : "\n"
         text = candidate.gsub(/\r?\n/, newline)

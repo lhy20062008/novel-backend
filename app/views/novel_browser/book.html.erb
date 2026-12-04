@@ -4,21 +4,29 @@
 </nav>
 <h1><%= @book.name %></h1>
 
-<% if @book.documents.any? %>
-  <nav class="document-links" aria-label="设定资料">
+<% if @book.documents.any? || @imported_available %>
+  <nav class="document-links" aria-label="小说工具">
     <% @book.documents.each_key do |key| %>
       <%= link_to NovelBrowser::Library::DOCUMENTS.fetch(key).last, novel_browser_document_path(@book.name, key) %>
       <% if key == "outline" && @summary_batch_max.positive? %>
         <button type="button" class="summary-batch-trigger" data-open-dialog="summary-batch-dialog" aria-haspopup="dialog" aria-controls="summary-batch-dialog">生成摘要</button>
       <% end %>
+      <% if key == "outline" && @writing_positions.present? %>
+        <button type="button" class="summary-batch-trigger" data-open-dialog="novel-writing-dialog" aria-haspopup="dialog" aria-controls="novel-writing-dialog">自动写作</button>
+      <% end %>
+    <% end %>
+    <% if @imported_available %>
+      <%= link_to "写作日志", novel_browser_writing_log_path(@book.name) %>
     <% end %>
   </nav>
 <% end %>
 
-<% if @book.documents.key?("outline") && @summary_batch_max.positive? %>
+<% if @book.documents.key?("outline") && (@summary_batch_max.positive? || @writing_positions.present?) %>
   <% content_for :head do %>
     <%= javascript_include_tag novel_browser_asset("novel-browser-dialog.js"), defer: true %>
   <% end %>
+<% end %>
+<% if @book.documents.key?("outline") && @summary_batch_max.positive? %>
   <dialog id="summary-batch-dialog" class="panel novel-dialog" aria-labelledby="summary-batch-title">
     <h2 id="summary-batch-title">生成摘要</h2>
     <p>从第 <%= @summary_batch_start %> 章开始，每次最多生成 20 章，逐章参考最近 20 章摘要。</p>
@@ -31,6 +39,23 @@
       <div class="novel-dialog-actions">
         <button type="submit" formmethod="dialog" formnovalidate class="rewrite-discard">取消</button>
         <%= form.submit "生成摘要", class: "rewrite-submit" %>
+      </div>
+    <% end %>
+  </dialog>
+<% end %>
+<% if @writing_positions.present? %>
+  <dialog id="novel-writing-dialog" class="panel novel-dialog" aria-labelledby="novel-writing-title">
+    <h2 id="novel-writing-title">自动写作</h2>
+    <p>从第 <%= @writing_positions.first %> 章开始，已有稿件直接审核，已入库章节会跳过。</p>
+    <%= form_with url: novel_browser_writing_tasks_path(@book.name), method: :post, local: true do |form| %>
+      <%= form.label :count, "生成章数", for: "writing-count" %>
+      <%= form.number_field :count, id: "writing-count", min: 1, max: @writing_positions.size,
+        value: [ NovelWritingTask::DEFAULT_CHAPTERS, @writing_positions.size ].min, required: true, autofocus: true %>
+      <%= form.label :writing_prompt, "补充提示词（可选）" %>
+      <%= form.text_area :writing_prompt, maxlength: 2000, rows: 4 %>
+      <div class="novel-dialog-actions">
+        <button type="submit" formmethod="dialog" formnovalidate class="rewrite-discard">取消</button>
+        <%= form.submit "开始写作", class: "rewrite-submit" %>
       </div>
     <% end %>
   </dialog>

@@ -3,6 +3,6 @@
 <% elsif @import_state == :unavailable %>
   <p class="chapter-import" role="status">入库需要连接本机 PostgreSQL。</p>
 <% else %>
-  <%= button_to(@import_state == :changed ? "更新入库" : "入库", novel_browser_chapter_import_path(@book.name, @chapter.number),
+  <%= button_to("入库", novel_browser_chapter_import_path(@book.name, @chapter.number),
     params: { revision: @manuscript.revision }, class: "rewrite-submit", form: { class: "chapter-import" }) %>
 <% end %>

@@ -7,22 +7,25 @@ class NovelBrowserController < ActionController::Base
   CHAPTERS_PER_PAGE = 20
   MANUSCRIPT_WRITES = %i[
     approve_manuscript create_manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite
-    create_content_generation create_summary_batch import_chapter
+    create_content_generation create_summary_batch import_chapter create_writing_task resume_writing_task
   ].freeze
 
   layout "novel_browser"
-  helper_method :novel_browser_asset
+  helper_method :novel_browser_asset, :writing_duration
   self.allow_forgery_protection = true
   self.forgery_protection_origin_check = true
   before_action :prevent_caching
   before_action :require_manuscript_session, only: MANUSCRIPT_WRITES
   protect_from_forgery with: :exception, only: MANUSCRIPT_WRITES
-  before_action :load_book, except: %i[index summary_batch]
+  before_action :load_book, except: %i[index summary_batch writing_task resume_writing_task]
   before_action :load_chapter, only: %i[
     create_manuscript_rewrite manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite
     create_content_generation content_generation import_chapter
   ]
   before_action :load_rewrite, only: %i[manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite]
+  rescue_from NovelBrowser::ChapterImport::AlreadyImported do |error|
+    render plain: error.message, status: :conflict
+  end
   rescue_from ActionController::InvalidAuthenticityToken do
     render plain: "请刷新章节页面后再提交。", status: :unprocessable_content
   end
@@ -36,7 +39,8 @@ class NovelBrowserController < ActionController::Base
     @status = @statuses.key?(params[:status]) ? params[:status] : "draft"
     @imported_available = NovelBrowser::ChapterImport.local_database?
     positions = imported_positions
-    by_status = @book.chapters.reverse_each.reject { |chapter| positions.include?(chapter.number.to_i) }.group_by(&:status)
+    unimported = @book.unimported_chapters(positions)
+    by_status = unimported.reverse_each.group_by(&:status)
     @counts = @statuses.keys.index_with { |status| by_status.fetch(status, []).size }
     @counts["imported"] = positions.size
     @page_count = [ (@counts.fetch(@status) + CHAPTERS_PER_PAGE - 1) / CHAPTERS_PER_PAGE, 1 ].max
@@ -49,6 +53,54 @@ class NovelBrowserController < ActionController::Base
     end
     @summary_batch_start = @book.next_chapter_number(database_position: positions.max)
     @summary_batch_max = [ NovelSummaryBatchJob::MAX_CHAPTERS, 10_000 - @summary_batch_start ].min
+    if @imported_available && @book.documents.key?("outline")
+      @writing_positions = @book.writing_positions(positions, limit: NovelWritingTask::MAX_CHAPTERS)
+    end
+  end
+
+  def writing_log
+    return head :not_found unless NovelBrowser::ChapterImport.local_database?
+
+    @writing_tasks = writing_tasks.order(id: :desc)
+  end
+
+  def create_writing_task
+    count = params[:count].presence || NovelWritingTask::DEFAULT_CHAPTERS
+    task = NovelWritingJob.start!(book_name: @book.name, count: Integer(count.to_s, 10, exception: false),
+      prompt: params[:writing_prompt].to_s.strip)
+    redirect_to novel_browser_writing_task_path(@book.name, task), status: :see_other
+  rescue NovelBrowser::LocalCodex::Error => error
+    render plain: error.message, status: :unprocessable_content
+  rescue ActiveRecord::RecordInvalid
+    render plain: "无法创建任务，请检查章数和补充提示词（最多 2,000 字）。", status: :unprocessable_content
+  end
+
+  def writing_task
+    return head :not_found unless NovelBrowser::ChapterImport.local_database?
+
+    @writing_task = writing_tasks.find_by(id: params[:id])
+    head :not_found unless @writing_task
+  end
+
+  def writing_audit_logs
+    return head :not_found unless NovelBrowser::ChapterImport.local_database?
+
+    @writing_task = writing_tasks.find_by(id: params[:id])
+    return head :not_found unless @writing_task
+
+    @audit_logs = @writing_task.audit_logs.order(:id)
+  end
+
+  def resume_writing_task
+    return head :not_found unless NovelBrowser::ChapterImport.local_database?
+
+    task = writing_tasks.find_by(id: params[:id])
+    return head :not_found unless task
+
+    NovelWritingJob.resume!(task)
+    redirect_to novel_browser_writing_task_path(params[:book], task), status: :see_other
+  rescue NovelBrowser::LocalCodex::Error => error
+    render plain: error.message, status: :unprocessable_content
   end
 
   def imported_chapter
@@ -114,7 +166,8 @@ class NovelBrowserController < ActionController::Base
     @chapter = @book.chapters.fetch(index)
     positions = imported_positions
     position = @chapter.number.to_i
-    if positions.include?(position)
+    @chapter_imported = positions.include?(position)
+    if @chapter_imported
       @directory_status = "imported"
       chapter_index = positions.count { |imported| imported > position }
     else
@@ -127,10 +180,13 @@ class NovelBrowserController < ActionController::Base
     @previous = @book.chapters[index - 1] if index.positive?
     @next = @book.chapters[index + 1]
     @manuscript = library.read_manuscript(@chapter.files[@version])
-    @can_generate_content = @version == "summary" && @manuscript&.text.present? && library.content_vacant?(@chapter)
-    if @version == "content" && NovelBrowser::ChapterImport.eligible?(@manuscript)
+    @can_generate_content = !@chapter_imported && @version == "summary" && @manuscript&.text.present? && library.content_vacant?(@chapter)
+    if @chapter_imported
+      @import_state = :imported
+      @chapter_publication_status = imported_chapters.where(position: position).pick(:status) if @version == "content"
+    elsif @version == "content" && NovelBrowser::ChapterImport.eligible?(@manuscript)
       if NovelBrowser::ChapterImport.local_database?
-        @import_state, @chapter_publication_status = chapter_import.state(@manuscript)
+        @import_state = :new_chapter
       else
         @import_state = :unavailable
       end
@@ -144,6 +200,8 @@ class NovelBrowserController < ActionController::Base
 
     chapter_import.import!(revision: params[:revision])
     redirect_to novel_browser_chapter_path(@book.name, @chapter.number, version: "content"), status: :see_other
+  rescue NovelBrowser::ChapterImport::MetadataNotUpdated => error
+    render plain: error.message, status: :internal_server_error
   rescue NovelBrowser::ChapterImport::StaleManuscript, ActiveRecord::RecordNotUnique => error
     message = error.is_a?(NovelBrowser::ChapterImport::StaleManuscript) ? error.message : "入库记录已有更新，请刷新后重试。"
     render plain: message, status: :conflict
@@ -157,7 +215,10 @@ class NovelBrowserController < ActionController::Base
     label = NovelBrowser::Library::VERSIONS[version]
     return head :not_found unless chapter && label
 
-    case library.approve_manuscript(chapter, version: version, revision: params[:revision])
+    result = NovelBrowser::ChapterImport.with_unimported(@book.name, chapter.number) do
+      library.approve_manuscript(chapter, version: version, revision: params[:revision])
+    end
+    case result
     when :approved
       redirect_to novel_browser_chapter_path(@book.name, chapter.number, version: version == "summary" ? nil : version), status: :see_other
     when :conflict
@@ -184,6 +245,7 @@ class NovelBrowserController < ActionController::Base
   end
 
   def create_content_generation
+    NovelBrowser::ChapterImport.ensure_unimported!(@book.name, @chapter.number)
     unless NovelBrowser::SummaryRewrites.local_queue?
       return render plain: "生成正文需要使用本机 Redis。", status: :service_unavailable
     end
@@ -214,6 +276,7 @@ class NovelBrowserController < ActionController::Base
   end
 
   def create_manuscript_rewrite
+    NovelBrowser::ChapterImport.ensure_unimported!(@book.name, @chapter.number)
     instruction = params[:rewrite_instruction].to_s.strip
     unless instruction.length.between?(1, 2_000)
       return render plain: "请输入 1–2,000 字的改稿指令。", status: :unprocessable_content
@@ -243,12 +306,16 @@ class NovelBrowserController < ActionController::Base
   end
 
   def manuscript_rewrite
+    @chapter_imported = imported_positions.include?(@chapter.number.to_i)
   end
 
   def apply_manuscript_rewrite
     return head :conflict unless @rewrite["status"] == "ready"
 
-    case library.apply_rewrite(@chapter, version: @version, revision: @rewrite.fetch("revision"), candidate: @rewrite.fetch("candidate"))
+    result = NovelBrowser::ChapterImport.with_unimported(@book.name, @chapter.number) do
+      library.apply_rewrite(@chapter, version: @version, revision: @rewrite.fetch("revision"), candidate: @rewrite.fetch("candidate"))
+    end
+    case result
     when :updated
       rewrites.save(@rewrite.merge("status" => "applied").except("context"))
       redirect_to @rewrite_back_path, status: :see_other
@@ -271,6 +338,23 @@ class NovelBrowserController < ActionController::Base
   end
 
   private
+
+  def writing_duration(task)
+    return "—" unless task.started_at
+
+    seconds = [ ((task.finished_at || Time.current) - task.started_at).to_i, 0 ].max
+    hours, remainder = seconds.divmod(3_600)
+    minutes, seconds = remainder.divmod(60)
+    parts = []
+    parts << "#{hours} 小时" if hours.positive?
+    parts << "#{minutes} 分" if hours.positive? || minutes.positive?
+    parts << "#{seconds} 秒"
+    parts.join(" ")
+  end
+
+  def writing_tasks
+    NovelWritingTask.where(novel_id: Novel.where(title: params[:book]).select(:id))
+  end
 
   def imported_chapters
     Chapter.for_novel_title(@book.name)
