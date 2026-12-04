@@ -4,10 +4,12 @@
 /config/master.key
 /config/credentials/*.key
 /coverage/
+/command.txt
 /docs/
 /log/*
 !/log/.keep
 /public/uploads/
+/script/
 /storage/*
 !/storage/.keep
 /tmp/*
