@@ -1,0 +1,19 @@
+<h1>小说列表</h1>
+
+<% if @books.empty? %>
+  <div class="panel empty">
+    <h2>还没有小说</h2>
+    <p>在 <code>novels/</code> 下创建小说目录，并加入 <code>drafts/</code> 或设定文件。</p>
+  </div>
+<% else %>
+  <ul class="book-list">
+    <% @books.each do |book| %>
+      <li>
+        <%= link_to novel_browser_book_path(book.name), class: "panel book-card" do %>
+          <strong><%= book.name %></strong>
+          <span><%= book.chapters.size %> 章</span>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+<% end %>

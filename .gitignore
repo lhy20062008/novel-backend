@@ -8,6 +8,7 @@
 /docs/
 /log/*
 !/log/.keep
+/novels/
 /public/uploads/
 /script/
 /storage/*

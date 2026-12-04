@@ -1,0 +1,43 @@
+<% heading = @chapter.title || "第 #{@chapter.number.to_i} 章" %>
+<% content_for :title, "#{heading} · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<div class="reader-heading">
+  <span class="chapter-number">第 <%= @chapter.number.to_i %> 章</span>
+  <h1><%= heading %></h1>
+</div>
+
+<nav class="versions" aria-label="章节版本">
+  <% @versions.each do |key, label| %>
+    <%= link_to label, novel_browser_chapter_path(@book.name, @chapter.number, version: key),
+      aria: { current: key == @version ? "page" : nil } %>
+  <% end %>
+</nav>
+
+<article class="panel reader">
+  <% if @manuscript.nil? %>
+    <p class="empty">文件尚未生成。</p>
+  <% else %>
+    <p class="manuscript-meta">
+      <% if @manuscript.status %>
+        <span><%= @manuscript.status == "approved" ? "已通过审核" : "草稿" %></span>
+        <span>更新于 <time datetime="<%= @manuscript.updated.iso8601 %>"><%= @manuscript.updated.strftime("%Y-%m-%d %H:%M:%S") %></time></span>
+      <% end %>
+      <span><%= number_with_delimiter(@manuscript.word_count) %> 字</span>
+    </p>
+    <% if @manuscript.text.strip.empty? %>
+      <p class="empty">此文件暂无内容。</p>
+    <% else %>
+      <div class="manuscript"><%= @manuscript.text %></div>
+    <% end %>
+  <% end %>
+</article>
+
+<nav class="chapter-navigation" aria-label="相邻章节">
+  <% if @previous %>
+    <%= link_to "上一章", novel_browser_chapter_path(@book.name, @previous.number, version: @version) %>
+  <% end %>
+  <%= link_to "章节目录", novel_browser_book_path(@book.name, status: @chapter.status, page: @directory_page) %>
+  <% if @next %>
+    <%= link_to "下一章", novel_browser_chapter_path(@book.name, @next.number, version: @version) %>
+  <% end %>
+</nav>

@@ -1,0 +1,5 @@
+<nav class="breadcrumb" aria-label="所在位置">
+  <%= link_to "小说列表", novel_browser_path %>
+  <span aria-hidden="true">/</span>
+  <%= link_to book.name, novel_browser_book_path(book.name) %>
+</nav>

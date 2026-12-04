@@ -1,0 +1,6 @@
+<% content_for :title, "#{@label} · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<h1><%= @label %></h1>
+<article class="panel reader">
+  <div class="manuscript"><%= @text %></div>
+</article>

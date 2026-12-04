@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><%= content_for?(:title) ? yield(:title) : "本地小说" %></title>
+    <%= stylesheet_link_tag "/novel-browser.css" %>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="shell">
+        <%= link_to "本地小说", novel_browser_path, class: "site-title" %>
+      </div>
+    </header>
+    <main class="shell"><%= yield %></main>
+  </body>
+</html>

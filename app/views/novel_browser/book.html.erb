@@ -1,0 +1,51 @@
+<% content_for :title, @book.name %>
+<nav class="breadcrumb" aria-label="所在位置">
+  <%= link_to "小说列表", novel_browser_path %>
+</nav>
+<h1><%= @book.name %></h1>
+
+<% if @book.documents.any? %>
+  <nav class="document-links" aria-label="设定资料">
+    <% @book.documents.each_key do |key| %>
+      <%= link_to NovelBrowser::Library::DOCUMENTS.fetch(key).last, novel_browser_document_path(@book.name, key) %>
+    <% end %>
+  </nav>
+<% end %>
+
+<div class="list-heading">
+  <h2>章节</h2>
+  <span><%= @book.chapters.size %> 章</span>
+</div>
+<nav class="versions chapter-statuses" aria-label="章节状态">
+  <% @statuses.each do |status, label| %>
+    <%= link_to "#{label} (#{@counts.fetch(status)})", novel_browser_book_path(@book.name, status: status),
+      aria: { current: status == @status ? "page" : nil } %>
+  <% end %>
+</nav>
+<% if @chapters.empty? %>
+  <p class="panel empty">暂无<%= @statuses.fetch(@status) %>章节。</p>
+<% else %>
+  <ul class="panel chapter-list">
+    <% @chapters.each do |chapter| %>
+      <li>
+        <%= link_to novel_browser_chapter_path(@book.name, chapter.number), class: "chapter-row" do %>
+          <span class="chapter-number"><%= chapter.number %></span>
+          <strong><%= chapter.title || "第 #{chapter.number.to_i} 章" %></strong>
+          <span class="file-types"><%= NovelBrowser::Library::VERSIONS.values_at(*chapter.files.keys).join(" · ") %></span>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+<% end %>
+
+<% if @page_count > 1 %>
+  <nav class="chapter-navigation" aria-label="章节分页">
+    <% if @page > 1 %>
+      <%= link_to "上一页", novel_browser_book_path(@book.name, status: @status, page: @page - 1), rel: "prev" %>
+    <% end %>
+    <span class="chapter-number">第 <%= @page %> / <%= @page_count %> 页</span>
+    <% if @page < @page_count %>
+      <%= link_to "下一页", novel_browser_book_path(@book.name, status: @status, page: @page + 1), rel: "next" %>
+    <% end %>
+  </nav>
+<% end %>
