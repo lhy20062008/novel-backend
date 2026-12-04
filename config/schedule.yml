@@ -1,0 +1,2 @@
+# Sidekiq Cron loads this file when the worker starts.
+{}
