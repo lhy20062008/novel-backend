@@ -10,6 +10,15 @@ Rails.application.routes.draw do
   constraints ->(request) { Rails.env.development? && request.local? } do
     mount Sidekiq::Web => "/sidekiq"
 
+    namespace :admin do
+      get "/", to: redirect("admin/novels", status: 302), as: :root
+      resources :novels, only: :index do
+        resources :chapters, only: %i[index show] do
+          post :publish, on: :member
+        end
+      end
+    end
+
     scope "novel-browser", controller: :novel_browser, format: false, constraints: { book: /[^\/]+/ } do
       get "/", action: :index, as: :novel_browser
       get "books/:book", action: :book, as: :novel_browser_book

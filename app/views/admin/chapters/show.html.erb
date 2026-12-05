@@ -1,0 +1,36 @@
+<% content_for :title, "#{@chapter.title} · #{@version_label} · 后台管理" %>
+<% if @text.present? %>
+  <% content_for :head do %>
+    <%= javascript_include_tag "/novel-browser-copy.js", defer: true %>
+  <% end %>
+<% end %>
+
+<nav class="admin-breadcrumb" aria-label="所在位置">
+  <%= link_to "小说列表", admin_novels_path, class: "admin-table-link" %>
+  <span aria-hidden="true">/</span>
+  <%= link_to "#{@novel.title}章节列表", admin_novel_chapters_path(@novel, page: @list_page > 1 ? @list_page : nil), class: "admin-table-link" %>
+</nav>
+<p class="admin-chapter-number">第 <%= @chapter.display_number.presence || @chapter.position %> 章</p>
+<h1><%= @chapter.title %></h1>
+
+<nav class="admin-version-tabs" aria-label="章节版本">
+  <% @versions.each do |version, (label, _column)| %>
+    <%= link_to label, admin_novel_chapter_path(@novel, @chapter, version: version),
+      aria: { current: ("page" if version == @version) } %>
+  <% end %>
+</nav>
+
+<article class="admin-reader" aria-label="<%= @version_label %>">
+  <div class="admin-reader-actions" data-copy-controls>
+    <span class="admin-word-count"><%= number_with_delimiter(@word_count) %> 字</span>
+    <% if @text.present? %>
+      <button type="button" data-copy-target="admin-chapter-text">复制<%= @version_label %></button>
+      <span role="status"></span>
+    <% end %>
+  </div>
+  <% if @text.present? %>
+    <div class="admin-manuscript" id="admin-chapter-text"><%= @text %></div>
+  <% else %>
+    <p class="admin-reader-empty">暂无<%= @version_label %>。</p>
+  <% end %>
+</article>

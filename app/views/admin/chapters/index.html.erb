@@ -1,0 +1,61 @@
+<% content_for :title, "章节列表 · #{@novel.title} · 后台管理" %>
+<nav class="admin-breadcrumb" aria-label="所在位置">
+  <%= link_to "小说列表", admin_novels_path, class: "admin-table-link" %>
+  <span aria-hidden="true">/</span>
+  <span><%= @novel.title %></span>
+</nav>
+<h1>章节列表</h1>
+
+<% if @publication_error %>
+  <p class="admin-error" role="alert"><%= @publication_error %></p>
+<% end %>
+
+<% if @chapters.empty? %>
+  <p class="admin-empty">这本小说暂无已入库章节。</p>
+<% else %>
+  <div class="admin-table-panel">
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th scope="col" class="admin-record-id">ID</th>
+          <th scope="col">章号</th>
+          <th scope="col">章节名称</th>
+          <th scope="col">发布状态</th>
+          <th scope="col">发布时间</th>
+          <th scope="col">更新时间</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @chapters.each do |chapter| %>
+          <tr>
+            <td class="admin-record-id"><%= chapter.id %></td>
+            <td><%= chapter.display_number.presence || format("%04d", chapter.position) %></td>
+            <th scope="row"><%= chapter.title %></th>
+            <td><span class="admin-status <%= "is-published" if chapter.published? %>"><%= Chapter::PUBLICATION_STATUSES.fetch(chapter.status) %></span></td>
+            <td>
+              <% if chapter.published_at %>
+                <%= time_tag chapter.published_at, chapter.published_at.to_time.getlocal.strftime("%Y-%m-%d %H:%M:%S") %>
+              <% else %>
+                —
+              <% end %>
+            </td>
+            <td><%= time_tag chapter.updated_at, chapter.updated_at.to_time.getlocal.strftime("%Y-%m-%d %H:%M:%S") %></td>
+            <td>
+              <div class="admin-row-actions">
+                <%= link_to "详情", admin_novel_chapter_path(@novel, chapter), class: "admin-action-button",
+                  aria: { label: "详情（#{chapter.title}）" } %>
+                <% unless chapter.published? %>
+                  <%= button_to "发布", publish_admin_novel_chapter_path(@novel, chapter), method: :post,
+                    params: { page: @page }, class: "admin-action-button", aria: { label: "发布（#{chapter.title}）" } %>
+                <% end %>
+              </div>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+
+  <%= render "admin/shared/pagination", label: "章节列表分页", page_path: ->(page) { admin_novel_chapters_path(@novel, page: page) } %>
+<% end %>

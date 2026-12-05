@@ -1,7 +1,7 @@
 document.querySelectorAll("[data-copy-target]").forEach((button) => {
   button.addEventListener("click", async () => {
     const source = document.getElementById(button.dataset.copyTarget);
-    const status = button.closest(".rewrite-copy").querySelector("[role='status']");
+    const status = button.closest("[data-copy-controls]").querySelector("[role='status']");
     status.textContent = "";
 
     try {

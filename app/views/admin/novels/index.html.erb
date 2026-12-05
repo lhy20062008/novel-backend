@@ -1,0 +1,41 @@
+<% content_for :title, "小说列表 · 后台管理" %>
+<% serialization = { "ongoing" => "连载中", "completed" => "已完结", "hiatus" => "暂停连载", "discontinued" => "停止连载" } %>
+<% publication = { "draft" => "草稿", "published" => "已发布", "archived" => "已归档" } %>
+
+<h1>小说列表</h1>
+
+<% if @novels.empty? %>
+  <p class="admin-empty">数据库中暂无小说。</p>
+<% else %>
+  <div class="admin-table-panel">
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th scope="col" class="admin-record-id">ID</th>
+          <th scope="col">小说名称</th>
+          <th scope="col">作者</th>
+          <th scope="col">连载状态</th>
+          <th scope="col">发布状态</th>
+          <th scope="col">更新时间</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @novels.each do |novel| %>
+          <tr>
+            <td class="admin-record-id"><%= novel.id %></td>
+            <th scope="row"><%= novel.title %></th>
+            <td><%= novel.author.name %></td>
+            <td><span class="admin-status"><%= serialization.fetch(novel.serialization_status) %></span></td>
+            <td><span class="admin-status <%= "is-published" if novel.publication_status_published? %>"><%= publication.fetch(novel.publication_status) %></span></td>
+            <td><%= time_tag novel.updated_at, novel.updated_at.to_time.getlocal.strftime("%Y-%m-%d %H:%M:%S") %></td>
+            <td><%= link_to "章节列表", admin_novel_chapters_path(novel), class: "admin-action-button",
+              aria: { label: "章节列表（#{novel.title}）" } %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+
+  <%= render "admin/shared/pagination", label: "小说列表分页", page_path: ->(page) { admin_novels_path(page: page) } %>
+<% end %>

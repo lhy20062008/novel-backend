@@ -40,10 +40,14 @@ module NovelBrowser
       end
 
       def word_count
-        first_line, _, remainder = text.partition("\n")
-        body = Library.chapter_title(first_line) ? remainder : text
-        body.gsub(/[[:space:]]/, "").length
+        Library.word_count(text)
       end
+    end
+
+    def self.word_count(text)
+      first_line, _, remainder = text.partition("\n")
+      body = chapter_title(first_line) ? remainder : text
+      body.gsub(/[[:space:]]/, "").length
     end
 
     def self.chapter_title(line)

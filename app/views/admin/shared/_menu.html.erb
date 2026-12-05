@@ -1,0 +1,16 @@
+<nav class="admin-menu" aria-label="后台菜单">
+  <% admin_menu.each do |group| %>
+    <% links = group.fetch(:items).map do |item|
+      path = public_send(item.fetch(:route))
+      [ item.fetch(:label), path, request.path == path || request.path.start_with?("#{path}/") ]
+    end %>
+    <%= tag.details(open: links.any? { |_, _, active| active }) do %>
+      <summary><%= group.fetch(:label) %></summary>
+      <ul>
+        <% links.each do |label, path, active| %>
+          <li><%= link_to label, path, class: ("is-active" if active), aria: { current: ("page" if current_page?(path)) } %></li>
+        <% end %>
+      </ul>
+    <% end %>
+  <% end %>
+</nav>

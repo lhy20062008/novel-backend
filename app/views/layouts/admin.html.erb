@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><%= content_for?(:title) ? yield(:title) : "后台管理" %></title>
+    <%= stylesheet_link_tag "/admin.css" %>
+    <%= yield :head %>
+  </head>
+  <body>
+    <div class="admin-shell">
+      <aside class="admin-sidebar">
+        <%= link_to "后台管理", admin_root_path, class: "admin-brand" %>
+        <%= render "admin/shared/menu" %>
+      </aside>
+      <main class="admin-main"><%= yield %></main>
+    </div>
+  </body>
+</html>

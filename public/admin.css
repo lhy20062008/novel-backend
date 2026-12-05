@@ -1,0 +1,188 @@
+:root {
+  color-scheme: light;
+  --canvas: #f4f6f5;
+  --surface: #fff;
+  --ink: #202e2c;
+  --muted: #52645e;
+  --line: #dde5e0;
+  --sidebar: #1c342f;
+  --selection: #315e51;
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.5; }
+a { color: inherit; }
+a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+.admin-shell {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.admin-sidebar {
+  background: var(--sidebar);
+  color: #f1faf5;
+  padding: 1.6rem 1rem;
+}
+
+.admin-brand {
+  display: inline-block;
+  margin: 0 0 1.5rem .65rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.admin-menu details + details { margin-top: .5rem; }
+.admin-menu summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .6rem .7rem;
+  border-radius: .45rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.admin-menu summary::-webkit-details-marker { display: none; }
+.admin-menu summary::after {
+  content: "";
+  width: .42rem;
+  height: .42rem;
+  margin-right: .2rem;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.admin-menu details[open] > summary::after { transform: translateY(-.12rem) rotate(45deg); }
+.admin-menu ul { margin: .3rem 0 0 .7rem; padding: 0; list-style: none; }
+.admin-menu li + li { margin-top: .25rem; }
+.admin-menu a {
+  display: block;
+  padding: .55rem .7rem;
+  border-radius: .45rem;
+  font-size: .9rem;
+  text-decoration: none;
+}
+
+.admin-menu a:hover, .admin-menu summary:hover { background: rgb(255 255 255 / .08); }
+.admin-menu a.is-active { background: var(--selection); font-weight: 600; }
+
+.admin-main { width: min(100%, 80rem); padding: clamp(1.25rem, 4vw, 3rem); }
+.admin-main h1 { margin: 0 0 1.25rem; font-size: clamp(1.55rem, 4vw, 2rem); line-height: 1.25; }
+.admin-table-panel, .admin-empty {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+
+.admin-table-panel { overflow: auto; }
+.admin-table { width: 100%; min-width: 41rem; border-collapse: collapse; text-align: left; }
+.admin-table th, .admin-table td { padding: .85rem 1rem; }
+.admin-table thead th {
+  border-bottom: 1px solid var(--line);
+  background: #f8faf9;
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.admin-table tbody tr + tr { border-top: 1px solid var(--line); }
+.admin-table tbody th { width: 35%; overflow-wrap: anywhere; font-weight: 600; }
+.admin-table tbody tr:hover { background: #f8fbf9; }
+.admin-table .admin-record-id { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.admin-table time { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.admin-table-link { color: #23584a; text-underline-offset: .2em; }
+.admin-row-actions { display: flex; align-items: center; gap: .75rem; }
+.admin-row-actions form { margin: 0; }
+.admin-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .35rem .65rem;
+  border: 1px solid var(--selection);
+  border-radius: .35rem;
+  background: var(--selection);
+  color: #fff;
+  font: 600 .875rem/1.4 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.admin-action-button:hover { background: #24473e; }
+.admin-action-button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
+.admin-error { border-inline-start: 3px solid #a53f31; background: #fff1ee; color: #832f26; padding: .65rem .85rem; }
+.admin-breadcrumb { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .65rem; color: var(--muted); font-size: .875rem; }
+.admin-chapter-number { margin: 0 0 .3rem; color: var(--muted); font-size: .875rem; }
+.admin-version-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .85rem; }
+.admin-version-tabs a { padding: .45rem .8rem; border-radius: .4rem; color: #23584a; text-decoration: none; }
+.admin-version-tabs a:hover { background: #e7efeb; }
+.admin-version-tabs a[aria-current="page"] { background: var(--selection); color: #fff; }
+.admin-reader {
+  max-width: 52rem;
+  padding: clamp(1rem, 4vw, 2.2rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+.admin-reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-bottom: 1rem; font-size: .875rem; }
+.admin-reader-actions button {
+  padding: .35rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  background: var(--surface);
+  color: #23584a;
+  font: inherit;
+  cursor: pointer;
+}
+.admin-reader-actions button:hover { border-color: var(--selection); }
+.admin-reader-actions span, .admin-reader-empty { color: var(--muted); }
+.admin-word-count { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.admin-reader-empty { margin: 0; }
+.admin-manuscript { white-space: pre-wrap; overflow-wrap: anywhere; font: 1.1rem/1.95 "Songti SC", "Noto Serif CJK SC", serif; }
+.admin-status {
+  display: inline-block;
+  padding: .18rem .55rem;
+  border-radius: .3rem;
+  background: #edf2ef;
+  color: #344c43;
+  white-space: nowrap;
+  font-size: .85rem;
+}
+
+.admin-status.is-published { background: #e2f1e7; color: #1f5b3b; }
+.admin-empty { margin: 0; padding: 1.4rem; color: var(--muted); }
+.admin-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .65rem;
+  margin-top: 1rem;
+  font-size: .9rem;
+}
+
+.admin-pagination a {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  padding: .35rem .65rem;
+  text-decoration: none;
+}
+
+.admin-pagination a:hover { border-color: var(--selection); }
+.admin-pagination span { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 40rem) {
+  .admin-shell { grid-template-columns: 1fr; }
+  .admin-sidebar { padding: .9rem 1rem; }
+  .admin-brand { margin-bottom: .55rem; }
+}
