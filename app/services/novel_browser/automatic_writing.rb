@@ -2,6 +2,8 @@ module NovelBrowser
   class AutomaticWriting
     MAX_REVISIONS = 2
     MAX_SUMMARY_LENGTH = 800
+    WORD_COUNT_NOTE = /[（(]全文[ \t]*约?[ \t]*[0-9][0-9,，]*[ \t]*字[）)]/
+    MODEL_NOTE = /\A(?:(?:\*{1,3})?(?:关键补充说明|修改说明)(?:\*{1,3})?[：:]|#{WORD_COUNT_NOTE})/
     SOURCE_VERSIONS = { "summary" => :summary, "content" => :content, "short" => :content_short }.freeze
     class InvalidManuscript < LocalCodex::Error; end
 
@@ -150,7 +152,15 @@ module NovelBrowser
       end
       previous_text = (@imported_history[previous] || chapter(previous))["content"]&.last(1_500) if previous
       context = [ @context, ("前情\n#{previous_text}" if previous_text.present?), "作者补充\n#{@task.prompt}" ].compact.join("\n\n")
-      require_body(position, @codex.write_content(number: position, context: context, summary: chapter(position).fetch("summary")))
+      generate_content(position, context)
+    end
+
+    def generate_content(position, context)
+      summary = chapter(position).fetch("summary")
+      require_body(position, @codex.write_content(number: position, context: context, summary: summary))
+    rescue InvalidManuscript, LocalCodex::InvalidOutput => error
+      @task.audit!("content_generation_retried", position: position, details: { message: error.message })
+      require_body(position, @codex.write_content(number: position, context: context, summary: summary, format_feedback: error.message))
     end
 
     def review_chapter(position, version)
@@ -389,10 +399,10 @@ module NovelBrowser
       heading = lines.first(8).index { |line| Library.chapter_title(line) }
       raise InvalidManuscript, "第 #{position} 章缺少章标题。" unless heading
 
-      manuscript = lines.drop(heading).join.strip
+      manuscript = lines.drop(heading).join.strip.sub(/\n[ \t]*#{WORD_COUNT_NOTE}[ \t]*\z/, "").rstrip
       body = manuscript.partition("\n").last
       raise InvalidManuscript, "第 #{position} 章缺少正文内容。" if body.blank?
-      if body.match?(/^\s*(?:\*{1,3})?(?:关键补充说明|修改说明)(?:\*{1,3})?[：:]|^[ \t]*[（(]全文约[ \t]*[0-9]+[ \t]*字[）)]/)
+      if body.lines.any? { |line| line.strip.match?(MODEL_NOTE) }
         raise InvalidManuscript, "第 #{position} 章的正文包含模型说明。"
       end
 

@@ -13,10 +13,12 @@ module NovelBrowser
       generate(rewrite_prompt(instruction, context, text, label), label: label, timeout: version == "content" ? 180 : 120)
     end
 
-    def write_content(number:, context:, summary:)
+    def write_content(number:, context:, summary:, format_feedback: nil)
+      retry_instruction = "\n上次输出未通过正文格式校验（#{format_feedback}）。请按本章摘要重新输出完整正文。\n" if format_feedback
       prompt = <<~TEXT
         你在撰写一部中文小说的第 #{number.to_i} 章。将本章摘要展开成约 1500–2200 字的完整小说正文，用场景、行动和自然对话呈现摘要已有的情节。保持人物动机、叙述视角、时间线和世界规则一致。延续上章已经发生的事，不提前揭晓设定或大纲中的秘密。保留摘要里的章名。只输出章标题和正文纯文本，不输出文件头、代码围栏、解释或工具操作。
-
+        最后一行必须是小说正文的一部分。不要附字数统计、修改说明、写作总结或其他题外文字。
+        #{retry_instruction}
         本章摘要
         #{summary}
 

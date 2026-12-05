@@ -161,7 +161,7 @@ RSpec.describe "Local novel browser" do
       content = "第四章　井口\n\n他停在井边，听见水声。"
       allow(codex).to receive(:review).and_return({})
       expect(codex).to receive(:write_summary).and_return(summary)
-      expect(codex).to receive(:write_content).and_return("Here is the chapter.\n\n#{content}")
+      expect(codex).to receive(:write_content).once.and_return("Here is the chapter.\n\n#{content}\n\n（全文约 1,980 字）")
       expect(codex).to receive(:review).with(stage: "整体审核", positions: [ 4 ], summary_only: true, material: anything)
         .and_return({ 4 => [ review_issue("summary", "调整摘要措辞") ] }, {})
       expect(codex).to receive(:rewrite).with(version: "summary", instruction: "调整摘要措辞", context: anything, text: summary)
@@ -174,6 +174,23 @@ RSpec.describe "Local novel browser" do
       expect(novel.chapters.find_by!(position: 4)).to have_attributes(summary: summary, content: content)
       expect(@drafts.join("0004_summary.txt").read).to start_with("status: approved\nupdated: ").and end_with(summary)
       expect(@drafts.join("0004.txt").read).to start_with("status: approved\nupdated: ").and end_with(content)
+    end
+
+    it "retries a chapter once when model notes appear inside the prose" do
+      summary = "第4章　井口\n\n他停在井边。"
+      content = "第四章　井口\n\n他停在井边。\n\n他听见了水声。"
+      allow(codex).to receive(:review).and_return({})
+      expect(codex).to receive(:write_summary).once.and_return(summary)
+      expect(codex).to receive(:write_content).with(number: 4, context: anything, summary: summary).ordered
+        .and_return(content.sub("他听见了水声。", "修改说明：补上动作。\n\n他听见了水声。"))
+      expect(codex).to receive(:write_content).with(number: 4, context: anything, summary: summary,
+        format_feedback: "第 4 章的正文包含模型说明。").ordered.and_return(content)
+
+      perform_enqueued_jobs(only: NovelWritingJob) { submit_writing(count: 1) }
+      task = novel.novel_writing_tasks.sole
+      expect(task).to be_finished
+      expect(task.audit_logs.where(event: "content_generation_retried", position: 4).count).to eq(1)
+      expect(novel.chapters.find_by!(position: 4).content).to eq(content)
     end
 
     it "skips a chapter whose local text changed during review" do
