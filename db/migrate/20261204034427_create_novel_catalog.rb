@@ -35,6 +35,7 @@ class CreateNovelCatalog < ActiveRecord::Migration[8.1]
       t.datetime :published_at
       t.timestamps
       t.decimal :score, precision: 3, scale: 1
+      t.string :score_result
 
       t.index %i[novel_id position], unique: true
       t.index %i[novel_id id], unique: true

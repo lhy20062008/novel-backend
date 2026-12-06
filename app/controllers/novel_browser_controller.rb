@@ -8,7 +8,7 @@ class NovelBrowserController < ActionController::Base
   MANUSCRIPT_WRITES = %i[
     approve_manuscript create_manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite
     create_content_generation create_summary_batch import_chapter create_writing_task resume_writing_task
-    create_imported_rewrite rescore_imported_rewrite
+    create_imported_rewrite
   ].freeze
 
   layout "novel_browser"
@@ -24,8 +24,8 @@ class NovelBrowserController < ActionController::Base
     create_content_generation content_generation import_chapter
   ]
   before_action :load_rewrite, only: %i[manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite]
-  before_action :load_imported_rewrite_chapter, only: %i[create_imported_rewrite imported_rewrite rescore_imported_rewrite]
-  before_action :load_imported_rewrite, only: %i[imported_rewrite rescore_imported_rewrite]
+  before_action :load_imported_rewrite_chapter, only: %i[create_imported_rewrite imported_rewrite]
+  before_action :load_imported_rewrite, only: :imported_rewrite
   rescue_from NovelBrowser::ChapterImport::AlreadyImported do |error|
     render plain: error.message, status: :conflict
   end
@@ -146,19 +146,6 @@ class NovelBrowserController < ActionController::Base
 
   def imported_rewrite
     @directory_page = imported_chapters.where("position > ?", @chapter.position).count / CHAPTERS_PER_PAGE + 1
-  end
-
-  def rescore_imported_rewrite
-    return head :conflict unless @imported_rewrite["status"] == "score_failed"
-    return render plain: "重新评分需要使用本机 Redis。", status: :service_unavailable unless NovelBrowser::SummaryRewrites.local_queue?
-
-    rewrites.save(@imported_rewrite.merge("status" => "score_queued"))
-    raise ActiveJob::EnqueueError unless NovelImportedRewriteJob.perform_later(@imported_rewrite.fetch("id"))
-
-    redirect_to novel_browser_imported_rewrite_path(@book.name, @chapter.position, @imported_rewrite.fetch("id")), status: :see_other
-  rescue RedisClient::Error, ActiveJob::EnqueueError
-    rewrites.save(@imported_rewrite)
-    render_enqueue_failure(nil)
   end
 
   def create_summary_batch

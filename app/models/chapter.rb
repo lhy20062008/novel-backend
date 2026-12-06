@@ -9,6 +9,7 @@
 #  position       :integer          not null
 #  published_at   :datetime
 #  score          :decimal(3, 1)
+#  score_result   :string
 #  status         :string           default("unpublished"), not null
 #  summary        :text
 #  title          :string           not null
@@ -25,6 +26,8 @@
 #
 #  fk_rails_...  (novel_id => novels.id)
 #
+require "digest"
+
 class Chapter < ApplicationRecord
   PUBLICATION_STATUSES = { "unpublished" => "未发布", "published" => "已发布" }.freeze
 
@@ -39,4 +42,8 @@ class Chapter < ApplicationRecord
   validates :title, presence: true
   validates :position, numericality: { only_integer: true, greater_than: 0 }, uniqueness: { scope: :novel_id }
   validates :content, :published_at, presence: true, if: :published?
+
+  def manuscript_revision
+    Digest::SHA256.hexdigest([ content, summary ].to_json)
+  end
 end

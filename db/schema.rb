@@ -35,6 +35,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.decimal "score", precision: 3, scale: 1
+    t.string "score_result"
     t.index ["novel_id", "id"], name: "index_chapters_on_novel_id_and_id", unique: true
     t.index ["novel_id", "position"], name: "index_chapters_on_novel_id_and_position", unique: true
     t.check_constraint "\"position\" > 0", name: "chapters_position_positive"

@@ -37,4 +37,12 @@ RSpec.describe NovelBrowser::LocalCodex do
     expect { codex.review(stage: "逐章正文审核", positions: [ 17 ], material: "本章摘要和正文") }
       .to raise_error(described_class::InvalidReview, "本机审核返回了无效的 JSON。")
   end
+
+  it "rejects a model score with a missing or out-of-range dimension" do
+    expect(codex).to receive(:generate).with(anything, label: "评分", timeout: 120)
+      .and_return('{"plot":8,"character":11}')
+
+    expect { codex.score_chapter(number: 17, content: "本章正文", context: "前情") }
+      .to raise_error(described_class::InvalidOutput, "本地模型未返回有效的章节评分。")
+  end
 end

@@ -1,4 +1,3 @@
-require "digest"
 require "set"
 
 module NovelBrowser
@@ -8,7 +7,7 @@ module NovelBrowser
       "让关键行动推动情节，用具体选择和对白体现人物动机。保留合理悬念和有效段落。"
 
     def self.revision(chapter)
-      Digest::SHA256.hexdigest([ chapter.content, chapter.summary ].to_json)
+      chapter.manuscript_revision
     end
 
     def initialize(library:, book:, chapter:)
@@ -43,22 +42,11 @@ module NovelBrowser
       @library.with_rewritten_manuscripts(@book, number: @number, revisions: revisions, texts: { "content" => content, "summary" => summary }, at: at) do |write_files|
         @chapter.with_lock do
           verify_revision!(revision)
-          @chapter.update!(content: content, summary: summary, score: nil, updated_at: at)
+          @chapter.update!(content: content, summary: summary, score: nil, score_result: nil, updated_at: at)
           write_files.call
         end
       end
       self.class.revision(@chapter)
-    end
-
-    def rescore!(revision:)
-      verify_revision!(revision)
-      score = @codex.score_chapter(number: @chapter.position, content: @chapter.content, context: story_context)
-      score = adjusted_score(score)
-      @chapter.with_lock do
-        verify_revision!(revision)
-        raise LocalCodex::Error, "章节评分无法保存。" unless @chapter.update_columns(score: score)
-      end
-      score
     end
 
     private
@@ -190,17 +178,6 @@ module NovelBrowser
         end
         (documents + summaries).join("\n\n")
       end
-    end
-
-    def adjusted_score(score)
-      match = strongest_overlap(normalized_body(@chapter.content))
-      return [ score, 3.0 ].min if match&.exact
-
-      overlap = match&.ratio || 0
-      return [ score, 4.0 ].min if overlap >= 0.9
-
-      deduction = { 0.6 => 1.8, 0.4 => 1.2, 0.3 => 0.7 }.find { |threshold, _| overlap >= threshold }&.last || 0
-      [ score - deduction, 0 ].max.round(1)
     end
 
     def strongest_overlap(text)

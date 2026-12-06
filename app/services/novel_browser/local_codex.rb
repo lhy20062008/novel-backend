@@ -149,13 +149,12 @@ module NovelBrowser
         #{content}
       TEXT
       result = JSON.parse(generate(prompt, label: "评分", timeout: 120))
-      scores = result.values_at("plot", "character", "prose") if result.is_a?(Hash)
-      unless scores&.all? { |value| value.is_a?(Numeric) && value.between?(0, 10) }
+      dimensions = %w[plot character prose]
+      unless result.is_a?(Hash) && dimensions.all? { |key| result[key].is_a?(Numeric) && result[key].between?(0, 10) }
         raise InvalidOutput, "本地模型未返回有效的章节评分。"
       end
 
-      plot, character, prose = scores
-      (4 * plot + 3 * character + 3 * prose).fdiv(10).round(1)
+      result.slice(*dimensions)
     rescue JSON::ParserError
       raise InvalidOutput, "本地模型未返回有效的章节评分。"
     end

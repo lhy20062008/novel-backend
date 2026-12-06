@@ -36,7 +36,6 @@ Rails.application.routes.draw do
       scope "books/:book/imported-chapters/:position/rewrites", constraints: { position: /[1-9][0-9]*/ } do
         post "/", action: :create_imported_rewrite, as: :novel_browser_imported_rewrites
         get ":rewrite", action: :imported_rewrite, as: :novel_browser_imported_rewrite
-        post ":rewrite/rescore", action: :rescore_imported_rewrite, as: :rescore_novel_browser_imported_rewrite
       end
       post "books/:book/chapters/:number/:version/approval", action: :approve_manuscript,
         as: :novel_browser_manuscript_approval, constraints: { version: /summary|content|short/ }

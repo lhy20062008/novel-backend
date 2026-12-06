@@ -526,39 +526,37 @@ RSpec.describe "Local novel browser" do
         material: a_string_including("他留在井边守夜。", "他决定守夜。")).and_return({})
     end
 
-    it "writes both versions into the database and local drafts before assigning a new score" do
-      chapter = novel.chapters.create!(position: 1, title: "井口", content: "他离开了。", summary: "离开井口。", score: 6.2)
+    it "writes both versions into the database and local drafts without starting a new score" do
+      chapter = novel.chapters.create!(position: 1, title: "井口", content: "他离开了。", summary: "离开井口。", score: 6.2,
+        score_result: '{"final_score":6.2}')
       expect_imported_rewrite(1)
-      expect(rewrite_codex).to receive(:score_chapter).with(number: 1, content: "第1章　井口\n\n他留在井边守夜。", context: anything) do
-        expect(chapter.reload.score).to be_nil
-        expect(@drafts.join("0001.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.content)
-        expect(@drafts.join("0001_summary.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.summary)
-        8.1
-      end
+      expect(rewrite_codex).not_to receive(:score_chapter)
 
       perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1) }
       expect(response).to have_http_status(:see_other)
-      expect(chapter.reload).to have_attributes(content: "第1章　井口\n\n他留在井边守夜。", summary: "第1章　井口\n\n他决定守夜。", score: BigDecimal("8.1"))
+      expect(chapter.reload).to have_attributes(content: "第1章　井口\n\n他留在井边守夜。", summary: "第1章　井口\n\n他决定守夜。", score: nil, score_result: nil)
+      expect(@drafts.join("0001.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.content)
+      expect(@drafts.join("0001_summary.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.summary)
       follow_redirect!
-      expect(response.body).to include("重写完成", "8.1 / 10")
+      expect(response.body).to include("重写完成，摘要和正文已写入。")
+      expect(response.body).not_to include("新评分", "重新评分")
     end
 
-    it "retries only the score when scoring fails after a successful rewrite" do
-      chapter = novel.chapters.create!(position: 1, title: "井口", content: "他离开了。", summary: "离开井口。", score: 6.2)
-      expect_imported_rewrite(1)
-      expect(rewrite_codex).to receive(:score_chapter).ordered.and_raise(NovelBrowser::LocalCodex::InvalidOutput, "评分格式错误。")
-      expect(rewrite_codex).to receive(:score_chapter).ordered.and_return(7.8)
+    it "shows a completed rewrite without polling or actions for legacy scoring states" do
+      chapter = novel.chapters.create!(position: 1, title: "井口", content: "他守了一夜。", summary: "他守夜。")
+      repository = NovelBrowser::SummaryRewrites.new
+      task = repository.create(book: book_name, chapter: chapter.position, chapter_id: chapter.id, kind: "imported_rewrite")
+      path = novel_browser_imported_rewrite_path(book_name, chapter.position, task.fetch("id"))
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1) }
-      expect(chapter.reload.score).to be_nil
-      follow_redirect!
-      expect(response.body).to include("摘要和正文已写入，重新评分失败")
-      form = Nokogiri::HTML(response.body).at_css("form.button_to")
-      token = form.at_css('input[name="authenticity_token"]')["value"]
+      %w[score_failed score_queued scoring].each do |status|
+        repository.save(task.merge("status" => status))
+        get path
+        expect(response.body).to include("重写完成，摘要和正文已写入。")
+        expect(response.body).not_to include("重新评分", 'http-equiv="refresh"')
+      end
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { post form["action"], params: { authenticity_token: token } }
-      expect(response).to have_http_status(:see_other)
-      expect(chapter.reload.score).to eq(BigDecimal("7.8"))
+      expect { Rails.application.routes.recognize_path("#{path}/rescore", method: :post) }
+        .to raise_error(ActionController::RoutingError)
     end
 
     it "regenerates duplicated prose from the target and adjacent summaries without sending either old body" do
@@ -581,11 +579,11 @@ RSpec.describe "Local novel browser" do
       expect(rewrite_codex).to receive(:summarize_content).once.and_return("风停\n\n他请木匠封井。")
       expect(rewrite_codex).to receive(:review).with(stage: "重写衔接复核", positions: [ 26 ],
         material: a_string_including("他在井边守夜。", "他请木匠封井。", "他去沙丘等车。")).once.and_return({})
-      expect(rewrite_codex).to receive(:score_chapter).once.and_return(7.2)
+      expect(rewrite_codex).not_to receive(:score_chapter)
 
       perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(26, instruction: "保留木匠出场") }
 
-      expect(chapter.reload).to have_attributes(content: "第26章　风停\n\n天亮之后，他找来木匠封住井口。", score: BigDecimal("7.2"))
+      expect(chapter.reload).to have_attributes(content: "第26章　风停\n\n天亮之后，他找来木匠封住井口。", score: nil)
     end
 
     it "diagnoses a nonduplicate chapter with no instructions and revises only the flagged passage" do
@@ -603,11 +601,11 @@ RSpec.describe "Local novel browser" do
         .and_return("井口\n\n他在井边等同伴。")
       expect(rewrite_codex).to receive(:review).with(stage: "定向改稿复核", positions: [ 1 ],
         material: a_string_including("守夜缺少动机", body, revised)).and_return({})
-      expect(rewrite_codex).to receive(:score_chapter).and_return(6.0)
+      expect(rewrite_codex).not_to receive(:score_chapter)
 
       perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1, instruction: "") }
 
-      expect(chapter.reload).to have_attributes(content: revised, summary: "第1章　井口\n\n他在井边等同伴。", score: BigDecimal("6.0"))
+      expect(chapter.reload).to have_attributes(content: revised, summary: "第1章　井口\n\n他在井边等同伴。", score: nil)
     end
 
     it "keeps the original when the reader review finds that a diagnosed issue still exists" do
