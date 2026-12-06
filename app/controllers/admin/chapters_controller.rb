@@ -47,7 +47,7 @@ module Admin
 
     def load_chapters
       @chapters = paginate(@novel.chapters.order(position: :desc))
-        .select(:id, :position, :title, :status, :published_at, :updated_at)
+        .select(:id, :position, :title, :status, :published_at, :updated_at, :score)
     end
 
     def list_page_for(chapter)

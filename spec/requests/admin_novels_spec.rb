@@ -52,7 +52,7 @@ RSpec.describe "Admin novels" do
     other.chapters.create!(position: 22, title: "其他小说的章节")
     20.times { |index| novel.chapters.create!(position: index + 1, title: "第 #{index + 1} 章") }
     newest = novel.chapters.create!(position: 21, display_number: "第二十一章", title: "最新章", status: :published,
-      content: "正文", published_at: Time.current)
+      content: "正文", published_at: Time.current, score: 7.4)
 
     get admin_novels_path
     html = Nokogiri::HTML(response.body)
@@ -71,6 +71,8 @@ RSpec.describe "Admin novels" do
     expect(rows.map { |row| row.at_css("th").text }).to eq([ "最新章" ] + 20.downto(2).map { |number| "第 #{number} 章" })
     expect(html.at_css(".admin-table thead th:first-child").text).to eq("ID")
     expect(rows.first.at_css("td.admin-record-id").text).to eq(newest.id.to_s)
+    expect(rows.first.at_css(".admin-chapter-score").text).to eq("7.4")
+    expect(rows.last.at_css(".admin-chapter-score").text).to eq("—")
     expect(rows.first.css("td:not(.admin-record-id)").first(2).map(&:text)).to eq(%w[0021 已发布])
     expect(rows.last.css("td:not(.admin-record-id)").first(2).map(&:text)).to eq(%w[0002 未发布])
 

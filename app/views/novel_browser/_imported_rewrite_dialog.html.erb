@@ -1,0 +1,15 @@
+<% dialog_id = "imported-rewrite-#{chapter.position}" %>
+<button type="button" class="summary-batch-trigger imported-rewrite-trigger" data-open-dialog="<%= dialog_id %>"
+  aria-haspopup="dialog" aria-controls="<%= dialog_id %>" aria-label="重写第 <%= chapter.position %> 章">重写</button>
+<dialog id="<%= dialog_id %>" class="panel novel-dialog" aria-labelledby="<%= dialog_id %>-title">
+  <h2 id="<%= dialog_id %>-title">重写第 <%= chapter.position %> 章</h2>
+  <p>新版摘要和正文通过核对后会直接覆盖当前稿件，随后重新评分。</p>
+  <%= form_with url: novel_browser_imported_rewrites_path(book.name, chapter.position), method: :post, local: true do |form| %>
+    <%= form.label :rewrite_instruction, "重写意见（选填）", for: "#{dialog_id}-instruction" %>
+    <%= form.text_area :rewrite_instruction, id: "#{dialog_id}-instruction", maxlength: 2000, rows: 4, autofocus: true %>
+    <div class="novel-dialog-actions">
+      <button type="submit" formmethod="dialog" formnovalidate class="rewrite-discard">取消</button>
+      <%= form.submit "开始重写", class: "rewrite-submit" %>
+    </div>
+  <% end %>
+</dialog>

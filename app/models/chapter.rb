@@ -8,6 +8,7 @@
 #  display_number :string
 #  position       :integer          not null
 #  published_at   :datetime
+#  score          :decimal(3, 1)
 #  status         :string           default("unpublished"), not null
 #  summary        :text
 #  title          :string           not null

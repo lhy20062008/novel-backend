@@ -99,6 +99,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outlin
 .admin-table tbody th { width: 35%; overflow-wrap: anywhere; font-weight: 600; }
 .admin-table tbody tr:hover { background: #f8fbf9; }
 .admin-table .admin-record-id { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.admin-chapter-score { font-variant-numeric: tabular-nums; }
 .admin-table time { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
 .admin-table-link { color: #23584a; text-underline-offset: .2em; }
 .admin-row-actions { display: flex; align-items: center; gap: .75rem; }

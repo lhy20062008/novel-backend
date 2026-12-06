@@ -1,11 +1,17 @@
 module NovelBrowser
   class AutomaticWriting
     MAX_REVISIONS = 2
-    MAX_SUMMARY_LENGTH = 800
-    WORD_COUNT_NOTE = /[（(]全文[ \t]*约?[ \t]*[0-9][0-9,，]*[ \t]*字[）)]/
-    MODEL_NOTE = /\A(?:(?:\*{1,3})?(?:关键补充说明|修改说明)(?:\*{1,3})?[：:]|#{WORD_COUNT_NOTE})/
+    MAX_BODY_OVERLAP = 0.6
     SOURCE_VERSIONS = { "summary" => :summary, "content" => :content, "short" => :content_short }.freeze
     class InvalidManuscript < LocalCodex::Error; end
+    class InvalidBody < InvalidManuscript
+      attr_reader :position
+
+      def initialize(position, message)
+        @position = position
+        super(message)
+      end
+    end
 
     def initialize(task)
       @task = task
@@ -118,9 +124,12 @@ module NovelBrowser
         next if entry["rejected"] || entry["#{version}_passed"]
 
         if entry[version].nil?
-          existing = source(position, version)["text"].presence
+          existing = unless version == "content" && entry["regenerate_body"]
+            source(position, version)["text"].presence
+          end
           text = existing || yield(position)
           draft = version == "summary" && !existing ? normalize_summary(position, text) : text
+          entry = entry.except("regenerate_body") if version == "content"
           checkpoint(position, entry.merge(version => draft), existing ? "existing_manuscript" : "generated", version: version, text: draft)
         end
         review_chapter(position, version)
@@ -150,9 +159,18 @@ module NovelBrowser
         entry = chapter(number)
         @imported_history[number]&.fetch("content").present? || (entry["content_passed"] && !entry["rejected"] && !entry["skipped"])
       end
-      previous_text = (@imported_history[previous] || chapter(previous))["content"]&.last(1_500) if previous
-      context = [ @context, ("前情\n#{previous_text}" if previous_text.present?), "作者补充\n#{@task.prompt}" ].compact.join("\n\n")
+      reference = previous_context(previous) if previous
+      context = [ @context, reference, "作者补充\n#{@task.prompt}" ].compact.join("\n\n")
       generate_content(position, context)
+    end
+
+    def previous_context(position)
+      entry = @imported_history[position] || chapter(position)
+      summary = entry["summary"]
+      content = entry["content"].to_s
+      tail_length = [ content.length / 4, 400 ].min
+      [ ("前一章摘要\n#{excerpt(summary, 600)}" if summary.present?),
+        ("前一章结尾节选，仅供衔接\n#{content.last(tail_length)}" if tail_length.positive?) ].compact.join("\n\n")
     end
 
     def generate_content(position, context)
@@ -280,7 +298,7 @@ module NovelBrowser
         updated = entry.except("final_feedback").merge("final_round" => round)
         begin
           versions = revise_batch_chapter(position, entry, feedback)
-        rescue InvalidManuscript => error
+        rescue InvalidManuscript, LocalCodex::InvalidOutput => error
           checkpoint(position, updated, "invalid_revision_ignored", round: round, message: error.message)
           next
         end
@@ -314,42 +332,19 @@ module NovelBrowser
     end
 
     def revise_final_content(position, text, context, issues)
-      revised = revise_paragraphs(text, context, issues)
-      return revised if revised
-
       instruction = revision_instructions(issues)
-      revise_passages(text, context, instruction) ||
-        require_body(position, @codex.rewrite(version: "content", instruction: instruction, context: context, text: text))
+      revised = revise_paragraphs(text, context, issues) || revise_passages(text, context, instruction)
+      return validate_content(position, clean_manuscript(position, revised)) if revised
+
+      require_body(position, @codex.rewrite(version: "content", instruction: instruction, context: context, text: text))
     end
 
     def revise_passages(text, context, instruction)
-      pieces = text.split(/(\r?\n[ \t]*\r?\n)/)
-      passages = pieces.each_with_index.filter_map do |piece, index|
-        next if index.odd? || piece.blank? || Library.chapter_title(piece.lines.first)
+      passages = ManuscriptPassages.new(text)
+      return if passages.paragraphs.empty?
 
-        [ index / 2 + 1, piece ]
-      end.to_h
-      return if passages.empty?
-
-      patches = @codex.rewrite_passages(instruction: instruction, context: context, passages: passages)
-      return unless patches.is_a?(Array) && patches.size.between?(1, 3)
-
-      replacements = {}
-      patches.each do |patch|
-        return unless patch.is_a?(Hash)
-
-        number = patch["number"]
-        original = passages[number]
-        replacement = patch["text"]
-        return unless original && patch["original"] == original.strip && !replacements.key?(number) &&
-          replacement.is_a?(String) && replacement.present? && !replacement.match?(/\r?\n[ \t]*\r?\n/) &&
-          !Library.chapter_title(replacement.lines.first)
-
-        replacements[number] = original.sub(original.strip) { replacement.strip }
-      end
-
-      replacements.each { |number, replacement| pieces[(number - 1) * 2] = replacement }
-      pieces.join
+      patches = @codex.rewrite_passages(instruction: instruction, context: context, passages: passages.paragraphs)
+      passages.apply(patches)
     end
 
     def revise_paragraphs(text, context, issues)
@@ -362,7 +357,8 @@ module NovelBrowser
 
       replacements = by_paragraph.map do |paragraph, notes|
         revised = @codex.rewrite_paragraph(instruction: revision_instructions(notes), context: context, text: paragraph)
-        return if revised.blank? || revised.match?(/\r?\n[ \t]*\r?\n/) || Library.chapter_title(revised.lines.first)
+        return if revised.blank? || revised.match?(/\r?\n[ \t]*\r?\n/) || Library.chapter_title(revised.lines.first) ||
+          ManuscriptNotes.contaminated?(revised)
 
         [ paragraph, revised ]
       end.to_h
@@ -375,20 +371,20 @@ module NovelBrowser
 
     def validated_revision(position, version, current)
       yield
-    rescue InvalidManuscript => error
+    rescue InvalidManuscript, LocalCodex::InvalidOutput => error
       @task.audit!("invalid_revision_ignored", position: position, details: { version: version, message: error.message })
       current
     end
 
     def normalize_summary(position, text)
-      heading, _, body = text.partition("\n")
+      heading, _, body = clean_manuscript(position, text).partition("\n")
       title = Library.chapter_title(heading) || heading.strip
       unless title.length.between?(1, 80) && body.present?
         raise InvalidManuscript, "第 #{position} 章缺少章名或摘要。"
       end
       body = body.strip
-      if body.length > MAX_SUMMARY_LENGTH
-        raise InvalidManuscript, "第 #{position} 章的摘要超过 #{MAX_SUMMARY_LENGTH} 字。"
+      if body.length > Library::MAX_SUMMARY_LENGTH
+        raise InvalidManuscript, "第 #{position} 章的摘要超过 #{Library::MAX_SUMMARY_LENGTH} 字。"
       end
 
       "第#{position}章　#{title}\n\n#{body}"
@@ -399,14 +395,37 @@ module NovelBrowser
       heading = lines.first(8).index { |line| Library.chapter_title(line) }
       raise InvalidManuscript, "第 #{position} 章缺少章标题。" unless heading
 
-      manuscript = lines.drop(heading).join.strip.sub(/\n[ \t]*#{WORD_COUNT_NOTE}[ \t]*\z/, "").rstrip
+      manuscript = clean_manuscript(position, lines.drop(heading).join.strip)
       body = manuscript.partition("\n").last
       raise InvalidManuscript, "第 #{position} 章缺少正文内容。" if body.blank?
-      if body.lines.any? { |line| line.strip.match?(MODEL_NOTE) }
-        raise InvalidManuscript, "第 #{position} 章的正文包含模型说明。"
+
+      validate_content(position, manuscript)
+    end
+
+    def validate_content(position, content)
+      heading_position = Library.chapter_position(content.lines.first)
+      if heading_position && heading_position != position
+        raise InvalidBody.new(position, "应生成第 #{position} 章，正文标题却是第 #{heading_position} 章。")
       end
 
-      manuscript
+      earlier = @task.novel.chapters.where(position: ...position).where.not(content: nil).order(:position).pluck(:position, :content)
+      reviewed = @task.checkpoints.filter_map do |number, entry|
+        if number.to_i < position && entry["content_passed"] && !entry["rejected"] && !entry["skipped"] && entry["content"].present?
+          [ number.to_i, entry["content"] ]
+        end
+      end.to_h
+      match = ManuscriptOverlap.strongest(ManuscriptOverlap.normalized_body(content), reviewed.merge(earlier.to_h))
+      if match && match.ratio >= MAX_BODY_OVERLAP
+        raise InvalidBody.new(position, "第 #{position} 章正文与第 #{match.position} 章重复（#{(match.ratio * 100).round}%）。")
+      end
+
+      content
+    end
+
+    def clean_manuscript(position, text)
+      ManuscriptNotes.clean(text)
+    rescue ManuscriptNotes::Contaminated
+      raise InvalidManuscript, "第 #{position} 章的稿件包含无法安全移除的模型说明。"
     end
 
     def excerpt(text, limit)
@@ -445,6 +464,16 @@ module NovelBrowser
         end
       end
       imported.each { |record, local| sync_imported_files(book, record, local) }
+    rescue InvalidBody => error
+      @task.reload
+      position = error.position
+      entry = chapter(position).except("content", "content_passed", "content_round", "feedback", "final_feedback",
+        "final_round", "final_accepted_after_limit").merge("regenerate_body" => true)
+      @task.transaction do
+        checkpoint(position, entry, "import_blocked", message: error.message)
+        @task.update!(phase: :content, progress: @task.progress.except("final_review_followup"))
+      end
+      raise
     end
 
     def import_position(position, local)
@@ -459,8 +488,10 @@ module NovelBrowser
       end
 
       entry = chapter(position)
-      attributes = ChapterImport.chapter_attributes(position: position, content: entry.fetch("content"),
-        summary: entry.fetch("summary"), content_short: source(position, "short")["text"])
+      content = validate_content(position, clean_manuscript(position, entry.fetch("content")))
+      summary = clean_manuscript(position, entry.fetch("summary"))
+      attributes = ChapterImport.chapter_attributes(position: position, content: content,
+        summary: summary, content_short: source(position, "short")["text"])
       record = @task.novel.chapters.create!(**attributes, position: position, status: :unpublished)
       checkpoint(position, entry.merge("imported_chapter_id" => record.id), "imported", chapter_id: record.id)
       [ record, local ]

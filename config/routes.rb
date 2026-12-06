@@ -33,6 +33,11 @@ Rails.application.routes.draw do
       get "books/:book/chapters/:number", action: :chapter, as: :novel_browser_chapter
       get "books/:book/imported-chapters/:position", action: :imported_chapter,
         as: :novel_browser_imported_chapter, constraints: { position: /[1-9][0-9]*/ }
+      scope "books/:book/imported-chapters/:position/rewrites", constraints: { position: /[1-9][0-9]*/ } do
+        post "/", action: :create_imported_rewrite, as: :novel_browser_imported_rewrites
+        get ":rewrite", action: :imported_rewrite, as: :novel_browser_imported_rewrite
+        post ":rewrite/rescore", action: :rescore_imported_rewrite, as: :rescore_novel_browser_imported_rewrite
+      end
       post "books/:book/chapters/:number/:version/approval", action: :approve_manuscript,
         as: :novel_browser_manuscript_approval, constraints: { version: /summary|content|short/ }
       post "books/:book/chapters/:number/content/import", action: :import_chapter,

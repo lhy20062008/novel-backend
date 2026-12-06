@@ -7,10 +7,16 @@ require "time"
 
 module NovelBrowser
   class Library
+    class SyncError < StandardError; end
+
     VERSIONS = { "summary" => "摘要", "content" => "正文", "short" => "精简正文" }.freeze
+    MAX_SUMMARY_LENGTH = 800
     DOCUMENTS = { "bible" => [ "story-bible.md", "设定集" ], "outline" => [ "outine.md", "大纲" ] }.freeze
     CHAPTER_FILE = /\A(?!0000)([0-9]{4})(?:_(summary|short))?\.txt\z/
-    BOOK_TITLE = /\A第[[:space:]]*[0-9零〇一二三四五六七八九十百千万两]+[[:space:]]*章(?:[[:space:]]*[：:][[:space:]]*|[[:space:]]+)(.+)\z/
+    CHAPTER_NUMBER = /[0-9零〇一二三四五六七八九十百千万两]+/
+    BOOK_TITLE = /\A第[[:space:]]*#{CHAPTER_NUMBER}[[:space:]]*章(?:[[:space:]]*[：:][[:space:]]*|[[:space:]]+)(.+)\z/
+    CHINESE_DIGITS = "零一二三四五六七八九".chars.each_with_index.to_h.merge("〇" => 0, "两" => 2).freeze
+    CHINESE_UNITS = { "十" => 10, "百" => 100, "千" => 1_000 }.freeze
     HEADING_EMPHASIS = /\A(\*{1,3}|_{1,3})(\S.*?\S|\S)\1\z/
     Book = Data.define(:name, :directory, :chapters, :documents) do
       def next_chapter_number(database_position: nil)
@@ -51,13 +57,39 @@ module NovelBrowser
     end
 
     def self.chapter_title(line)
+      title = BOOK_TITLE.match(plain_heading(line))&.[](1)
+      title&.strip&.sub(HEADING_EMPHASIS, '\\2')
+    end
+
+    def self.chapter_position(line)
+      number = plain_heading(line)&.match(/\A第[[:space:]]*(#{CHAPTER_NUMBER})[[:space:]]*章(?=[[:space:]：:]|\z)/)&.[](1)
+      return unless number
+      return number.to_i if number.match?(/\A[0-9]+\z/)
+
+      number.split("万", -1).reduce(0) { |total, section| total * 10_000 + chinese_section(section) }
+    end
+
+    def self.chinese_section(section)
+      remainder = nil
+      total = 0
+      section.each_char do |character|
+        if (unit = CHINESE_UNITS[character])
+          total += (remainder || 1) * unit
+          remainder = nil
+        else
+          remainder = remainder.to_i * 10 + CHINESE_DIGITS.fetch(character) { character.to_i }
+        end
+      end
+      total + remainder.to_i
+    end
+
+    def self.plain_heading(line)
       heading = line.to_s
       return unless heading.valid_encoding?
 
-      heading = heading.strip.sub(/\A\#{1,6}[ \t]+(.+?)(?:[ \t]+\#+)?\z/, '\1')
-      title = BOOK_TITLE.match(heading.sub(HEADING_EMPHASIS, '\2'))&.[](1)
-      title&.strip&.sub(HEADING_EMPHASIS, '\2')
+      heading.strip.sub(/\A\#{1,6}[ \t]+(.+?)(?:[ \t]+\#+)?\z/, '\1').sub(HEADING_EMPHASIS, '\2')
     end
+    private_class_method :plain_heading, :chinese_section
 
     def initialize(root: Rails.root.join("novels"))
       candidate = Pathname.new(root)
@@ -121,11 +153,7 @@ module NovelBrowser
         replacement = if manuscript.status && text.nil?
           updated_manuscript(bytes, manuscript, status: "approved", at: imported_at)
         else
-          bom = "\uFEFF".b
-          prefix = bytes.start_with?(bom) ? bom : "".b
-          newline = bytes.include?("\r\n") ? "\r\n" : "\n"
-          header = import_header(imported_at, manuscript.updated&.utc_offset || utc_offset, newline)
-          prefix + header.b + (text.nil? ? bytes.delete_prefix(bom) : text.b)
+          imported_manuscript_bytes(bytes, manuscript, text, imported_at, utc_offset)
         end
         replace_manuscript(path, file, bytes, replacement, result: :approved)
       end || :not_found
@@ -133,15 +161,26 @@ module NovelBrowser
       :write_failed
     end
 
+    def with_rewritten_manuscripts(book, number:, revisions:, texts:, at:)
+      written = []
+      yield -> do
+        texts.each do |version, text|
+          path = imported_manuscript_path(book, number, version)
+          raise SyncError, "无法写入本地稿件目录。" unless path
+
+          write_rewritten_manuscript(path, revisions.fetch(version), text, at, written)
+        end
+      end
+    rescue StandardError
+      restore_rewritten_manuscripts(written)
+      raise
+    end
+
     def create_imported_manuscript(book, number:, version:, imported_at:, utc_offset:, text:)
-      return :conflict unless /\A(?!0000)[0-9]{4}\z/.match?(number) && safe_path?(book.directory, :directory?)
+      path = imported_manuscript_path(book, number, version)
+      return :conflict unless path
 
-      filename = { "summary" => "#{number}_summary.txt", "content" => "#{number}.txt" }.fetch(version)
-      drafts = book.directory.join("drafts")
-      FileUtils.mkdir_p(drafts)
-      return :conflict unless safe_path?(drafts, :directory?)
-
-      create_manuscript(drafts.join(filename), import_header(imported_at, utc_offset, "\n") + text)
+      create_manuscript(path, import_header(imported_at, utc_offset, "\n") + text)
       :approved
     rescue Errno::EEXIST
       :conflict
@@ -231,6 +270,66 @@ module NovelBrowser
     end
 
     private
+
+    def imported_manuscript_path(book, number, version)
+      return unless /\A(?!0000)[0-9]{4}\z/.match?(number) && safe_path?(book.directory, :directory?)
+
+      filename = { "summary" => "#{number}_summary.txt", "content" => "#{number}.txt" }.fetch(version)
+      drafts = book.directory.join("drafts")
+      FileUtils.mkdir_p(drafts)
+      drafts.join(filename) if safe_path?(drafts, :directory?)
+    end
+
+    def write_rewritten_manuscript(path, revision, text, at, written)
+      if revision
+        result = open_text(path, encoding: "ASCII-8BIT") do |file|
+          next :write_failed unless file.flock(File::LOCK_EX)
+
+          bytes = file.read
+          manuscript = manuscript_from(bytes)
+          next :conflict unless manuscript.revision == revision
+
+          replacement = imported_manuscript_bytes(bytes, manuscript, text, at, Time.now.utc_offset)
+          result = replace_manuscript(path, file, bytes, replacement, result: :approved)
+          written << [ path, bytes, replacement ] if result == :approved
+          result
+        end
+        return if result == :approved
+        raise SyncError, "本地稿件已变更或无法写入，请刷新后重试。"
+      end
+
+      replacement = (import_header(at, Time.now.utc_offset, "\n") + text).b
+      create_manuscript(path, replacement)
+      written << [ path, nil, replacement ]
+    rescue SystemCallError, IOError
+      raise SyncError, "本地稿件已变更或无法写入，请刷新后重试。"
+    end
+
+    def restore_rewritten_manuscripts(written)
+      written.reverse_each do |path, bytes, replacement|
+        restored = open_text(path, encoding: "ASCII-8BIT") do |file|
+          next unless file.flock(File::LOCK_EX) && file.read == replacement
+
+          if bytes
+            replace_manuscript(path, file, replacement, bytes, result: :restored)
+          else
+            File.unlink(path)
+            :restored
+          end
+        end
+        raise SyncError, "本地稿件未能完整恢复，请核对摘要和正文文件。" unless restored == :restored
+      end
+    rescue SystemCallError, IOError
+      raise SyncError, "本地稿件未能完整恢复，请核对摘要和正文文件。"
+    end
+
+    def imported_manuscript_bytes(bytes, manuscript, text, at, utc_offset)
+      bom = "\uFEFF".b
+      prefix = bytes.start_with?(bom) ? bom : "".b
+      newline = bytes.include?("\r\n") ? "\r\n" : "\n"
+      header = import_header(at, manuscript.updated&.utc_offset || utc_offset, newline)
+      prefix + header.b + (text.nil? ? bytes.delete_prefix(bom) : text.b)
+    end
 
     def book_directory(name)
       children(@root).find { |path| path.basename.to_s == name }

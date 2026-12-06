@@ -1,0 +1,33 @@
+<% content_for :title, "重写 · #{@chapter.title} · #{@book.name}" %>
+<%= render "book_link", book: @book %>
+<h1>重写第 <%= @chapter.position %> 章</h1>
+
+<% status = @imported_rewrite.fetch("status") %>
+<% if %w[queued running scoring score_queued].include?(status) %>
+  <% content_for :head do %>
+    <meta http-equiv="refresh" content="4">
+  <% end %>
+<% end %>
+
+<section class="panel reader">
+  <% if status == "failed" %>
+    <p role="alert"><%= @imported_rewrite.fetch("error") %></p>
+  <% elsif status == "score_failed" %>
+    <p role="alert">摘要和正文已写入，重新评分失败。<%= @imported_rewrite.fetch("error") %></p>
+    <%= button_to "重新评分", rescore_novel_browser_imported_rewrite_path(@book.name, @chapter.position, @imported_rewrite.fetch("id")),
+      class: "rewrite-submit" %>
+  <% elsif status == "saved" %>
+    <p role="status">重写完成。新评分 <%= number_with_precision(@imported_rewrite.fetch("score"), precision: 1) %> / 10。</p>
+  <% elsif %w[scoring score_queued].include?(status) %>
+    <p role="status">摘要和正文已写入，正在重新评分…</p>
+  <% elsif status == "running" %>
+    <p role="status">正在重写正文和摘要…</p>
+  <% else %>
+    <p role="status">等待本机 Worker 领取任务…</p>
+  <% end %>
+</section>
+
+<nav class="chapter-navigation" aria-label="返回">
+  <%= link_to "返回已入库列表", novel_browser_book_path(@book.name, status: "imported", page: @directory_page) %>
+  <%= link_to "查看章节", novel_browser_imported_chapter_path(@book.name, @chapter.position) %>
+</nav>

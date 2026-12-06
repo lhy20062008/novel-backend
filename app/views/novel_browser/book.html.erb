@@ -21,7 +21,7 @@
   </nav>
 <% end %>
 
-<% if @book.documents.key?("outline") && (@summary_batch_max.positive? || @writing_positions.present?) %>
+<% if (@book.documents.key?("outline") && (@summary_batch_max.positive? || @writing_positions.present?)) || (@status == "imported" && @chapters.present?) %>
   <% content_for :head do %>
     <%= javascript_include_tag novel_browser_asset("novel-browser-dialog.js"), defer: true %>
   <% end %>
@@ -75,13 +75,17 @@
 <% else %>
   <ul class="panel chapter-list">
     <% @chapters.each do |chapter| %>
-      <li>
+      <li class="<%= "imported-chapter-list-item" if @status == "imported" %>">
         <% if @status == "imported" %>
           <%= link_to novel_browser_imported_chapter_path(@book.name, chapter.position), class: "chapter-row" do %>
             <span class="chapter-number"><%= chapter.display_number.presence || format("%04d", chapter.position) %></span>
             <strong><%= chapter.title %></strong>
-            <span class="file-types"><%= Chapter::PUBLICATION_STATUSES.fetch(chapter.status) %></span>
+            <span class="file-types">
+              <%= Chapter::PUBLICATION_STATUSES.fetch(chapter.status) %> ·
+              <span class="chapter-score">评分 <%= chapter.score.nil? ? "—" : number_with_precision(chapter.score, precision: 1) %></span>
+            </span>
           <% end %>
+          <%= render "imported_rewrite_dialog", chapter: chapter, book: @book %>
         <% else %>
           <%= link_to novel_browser_chapter_path(@book.name, chapter.number), class: "chapter-row" do %>
             <span class="chapter-number"><%= chapter.number %></span>

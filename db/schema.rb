@@ -34,9 +34,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_000001) do
     t.datetime "published_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.decimal "score", precision: 3, scale: 1
     t.index ["novel_id", "id"], name: "index_chapters_on_novel_id_and_id", unique: true
     t.index ["novel_id", "position"], name: "index_chapters_on_novel_id_and_position", unique: true
     t.check_constraint "\"position\" > 0", name: "chapters_position_positive"
+    t.check_constraint "score >= 0::numeric AND score <= 10::numeric", name: "chapters_score_range"
     t.check_constraint "status::text <> 'published'::text OR published_at IS NOT NULL AND content IS NOT NULL AND content ~ '[^[:space:]]'::text", name: "chapters_published_fields_check"
     t.check_constraint "status::text = ANY (ARRAY['unpublished'::character varying, 'published'::character varying]::text[])", name: "chapters_status_check"
   end

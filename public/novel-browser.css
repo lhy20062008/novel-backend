@@ -50,6 +50,9 @@ main > .empty { margin-top: 1.25rem; }
 .audit-log-list dd { margin: 0 0 .75rem; }
 .audit-log-list pre { margin: .2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .chapter-number { font-variant-numeric: tabular-nums; }
+.chapter-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.imported-chapter-list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.imported-rewrite-trigger { margin-right: 1rem; white-space: nowrap; }
 .reader-heading:has(.chapter-number) h1 { margin-top: .15rem; }
 .versions { gap: .35rem; margin-top: 1.25rem; }
 .chapter-statuses { margin: 0 0 .75rem; }

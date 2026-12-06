@@ -8,6 +8,7 @@ class NovelBrowserController < ActionController::Base
   MANUSCRIPT_WRITES = %i[
     approve_manuscript create_manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite
     create_content_generation create_summary_batch import_chapter create_writing_task resume_writing_task
+    create_imported_rewrite rescore_imported_rewrite
   ].freeze
 
   layout "novel_browser"
@@ -23,6 +24,8 @@ class NovelBrowserController < ActionController::Base
     create_content_generation content_generation import_chapter
   ]
   before_action :load_rewrite, only: %i[manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite]
+  before_action :load_imported_rewrite_chapter, only: %i[create_imported_rewrite imported_rewrite rescore_imported_rewrite]
+  before_action :load_imported_rewrite, only: %i[imported_rewrite rescore_imported_rewrite]
   rescue_from NovelBrowser::ChapterImport::AlreadyImported do |error|
     render plain: error.message, status: :conflict
   end
@@ -47,7 +50,7 @@ class NovelBrowserController < ActionController::Base
     @page = (Integer(params[:page], exception: false) || 1).clamp(1, @page_count)
     offset = (@page - 1) * CHAPTERS_PER_PAGE
     @chapters = if @status == "imported"
-      @imported_available ? imported_chapters.order(position: :desc).offset(offset).limit(CHAPTERS_PER_PAGE).select(:position, :display_number, :title, :status) : []
+      @imported_available ? imported_chapters.order(position: :desc).offset(offset).limit(CHAPTERS_PER_PAGE).select(:position, :display_number, :title, :status, :score) : []
     else
       by_status.fetch(@status, []).slice(offset, CHAPTERS_PER_PAGE)
     end
@@ -120,6 +123,42 @@ class NovelBrowserController < ActionController::Base
     @directory_page = chapters.where("position > ?", @chapter.position).count / CHAPTERS_PER_PAGE + 1
     @previous = chapters.where("position < ?", @chapter.position).order(position: :desc).pick(:position)
     @next = chapters.where("position > ?", @chapter.position).order(:position).pick(:position)
+  end
+
+  def create_imported_rewrite
+    instruction = params[:rewrite_instruction].to_s.strip
+    if instruction.length > 2_000
+      return render plain: "重写意见最多 2,000 字。", status: :unprocessable_content
+    end
+    unless @chapter.content.present?
+      return render plain: "这章暂无可重写的正文。", status: :unprocessable_content
+    end
+    return render plain: "重写任务需要使用本机 Redis。", status: :service_unavailable unless NovelBrowser::SummaryRewrites.local_queue?
+
+    task = rewrites.create(book: @book.name, chapter: @chapter.position, chapter_id: @chapter.id,
+      kind: "imported_rewrite", instruction: instruction, revision: NovelBrowser::ImportedRewrite.revision(@chapter))
+    raise ActiveJob::EnqueueError unless NovelImportedRewriteJob.perform_later(task.fetch("id"))
+
+    redirect_to novel_browser_imported_rewrite_path(@book.name, @chapter.position, task.fetch("id")), status: :see_other
+  rescue RedisClient::Error, ActiveJob::EnqueueError
+    render_enqueue_failure(task)
+  end
+
+  def imported_rewrite
+    @directory_page = imported_chapters.where("position > ?", @chapter.position).count / CHAPTERS_PER_PAGE + 1
+  end
+
+  def rescore_imported_rewrite
+    return head :conflict unless @imported_rewrite["status"] == "score_failed"
+    return render plain: "重新评分需要使用本机 Redis。", status: :service_unavailable unless NovelBrowser::SummaryRewrites.local_queue?
+
+    rewrites.save(@imported_rewrite.merge("status" => "score_queued"))
+    raise ActiveJob::EnqueueError unless NovelImportedRewriteJob.perform_later(@imported_rewrite.fetch("id"))
+
+    redirect_to novel_browser_imported_rewrite_path(@book.name, @chapter.position, @imported_rewrite.fetch("id")), status: :see_other
+  rescue RedisClient::Error, ActiveJob::EnqueueError
+    rewrites.save(@imported_rewrite)
+    render_enqueue_failure(nil)
   end
 
   def create_summary_batch
@@ -421,5 +460,19 @@ class NovelBrowserController < ActionController::Base
 
     @rewrite_label = NovelBrowser::Library::VERSIONS.fetch(@version)
     @rewrite_back_path = novel_browser_chapter_path(@book.name, @chapter.number, version: @version == "summary" ? nil : @version)
+  end
+
+  def load_imported_rewrite_chapter
+    return head :not_found unless NovelBrowser::ChapterImport.local_database?
+
+    @chapter = imported_chapters.find_by(position: params[:position])
+    head :not_found unless @chapter
+  end
+
+  def load_imported_rewrite
+    @imported_rewrite = rewrites.find(params[:rewrite])
+    unless @imported_rewrite&.values_at("book", "chapter_id", "kind") == [ @book.name, @chapter.id, "imported_rewrite" ]
+      head :not_found
+    end
   end
 end

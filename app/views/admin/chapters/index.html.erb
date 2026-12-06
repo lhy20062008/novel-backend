@@ -19,6 +19,7 @@
           <th scope="col">发布状态</th>
           <th scope="col">发布时间</th>
           <th scope="col">更新时间</th>
+          <th scope="col">评分</th>
           <th scope="col">操作</th>
         </tr>
       </thead>
@@ -37,6 +38,7 @@
               <% end %>
             </td>
             <td><%= time_tag chapter.updated_at, chapter.updated_at.to_time.getlocal.strftime("%Y-%m-%d %H:%M:%S") %></td>
+            <td class="admin-chapter-score"><%= chapter.score.nil? ? "—" : number_with_precision(chapter.score, precision: 1) %></td>
             <td>
               <div class="admin-row-actions">
                 <%= link_to "详情", admin_novel_chapter_path(@novel, chapter), class: "admin-action-button",

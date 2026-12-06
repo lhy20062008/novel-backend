@@ -34,10 +34,12 @@ class CreateNovelCatalog < ActiveRecord::Migration[8.1]
       t.string :status, null: false, default: "draft"
       t.datetime :published_at
       t.timestamps
+      t.decimal :score, precision: 3, scale: 1
 
       t.index %i[novel_id position], unique: true
       t.index %i[novel_id id], unique: true
       t.check_constraint "position > 0", name: "chapters_position_positive"
+      t.check_constraint "score BETWEEN 0 AND 10", name: "chapters_score_range"
       t.check_constraint "status IN ('draft', 'published', 'withdrawn')", name: "chapters_status_check"
       t.check_constraint "status <> 'published' OR (published_at IS NOT NULL AND content IS NOT NULL AND content ~ '[^[:space:]]')",
         name: "chapters_published_fields_check"
