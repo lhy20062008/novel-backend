@@ -1,0 +1,40 @@
+<section class="admin-reader">
+  <dl class="admin-record-fields">
+    <dt>ID</dt><dd><%= record.id %></dd>
+    <% if element %><dt>类型</dt><dd><%= admin_element_kind(record.kind) %></dd><% end %>
+    <dt>首次出场章节</dt><dd><%= admin_chapter_link(@novel, record.first_appearance_chapter) %></dd>
+    <dt>更新时间</dt><dd><%= admin_updated_time(record) %></dd>
+  </dl>
+  <h2>描述</h2>
+  <p class="admin-detail-text"><%= record.description.presence || "暂无描述。" %></p>
+  <% if element %>
+    <h2>扩展属性</h2>
+    <% if record.properties.present? %>
+      <pre class="admin-detail-text admin-properties"><%= JSON.pretty_generate(record.properties) %></pre>
+    <% else %>
+      <p class="admin-detail-text">暂无扩展属性。</p>
+    <% end %>
+  <% end %>
+</section>
+
+<section class="admin-record-section">
+  <h2>相关线索</h2>
+  <% if @clues.empty? %>
+    <p class="admin-empty">暂无相关线索。</p>
+  <% else %>
+    <div class="admin-table-panel">
+      <table class="admin-table">
+        <thead><tr><th scope="col" class="admin-record-id">ID</th><th scope="col">线索</th><th scope="col">状态</th></tr></thead>
+        <tbody>
+          <% @clues.each do |clue| %>
+            <tr>
+              <td class="admin-record-id"><%= clue.id %></td>
+              <th scope="row"><%= link_to clue.title, admin_novel_clue_path(@novel, clue), class: "admin-table-link" %></th>
+              <td><%= Admin::NovelRecordsHelper::CLUE_STATUSES.fetch(clue.status) %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</section>

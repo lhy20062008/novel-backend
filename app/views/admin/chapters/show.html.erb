@@ -5,13 +5,9 @@
   <% end %>
 <% end %>
 
-<nav class="admin-breadcrumb" aria-label="所在位置">
-  <%= link_to "小说列表", admin_novels_path, class: "admin-table-link" %>
-  <span aria-hidden="true">/</span>
-  <%= link_to "#{@novel.title}章节列表", admin_novel_chapters_path(@novel, page: @list_page > 1 ? @list_page : nil), class: "admin-table-link" %>
-</nav>
-<p class="admin-chapter-number">第 <%= @chapter.display_number.presence || @chapter.position %> 章</p>
-<h1><%= @chapter.title %></h1>
+<%= render "admin/shared/novel_breadcrumb", title: @chapter.title, back_label: "章节列表",
+  back_path: admin_novel_chapters_path(@novel, page: @list_page > 1 ? @list_page : nil) %>
+<p class="admin-chapter-number">第 <%= admin_chapter_number(@chapter) %> 章</p>
 
 <nav class="admin-version-tabs" aria-label="章节版本">
   <% @versions.each do |version, (label, _column)| %>

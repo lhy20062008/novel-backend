@@ -1,3 +1,5 @@
+require "digest"
+
 module Admin
   class BaseController < ActionController::Base
     layout "admin"
@@ -7,12 +9,17 @@ module Admin
       { label: "小说管理", items: [ { label: "小说列表", route: :admin_novels_path } ] }
     ].freeze
 
-    helper_method :admin_menu
+    helper_method :admin_menu, :admin_stylesheet_path
 
     private
 
     def admin_menu
       MENU
+    end
+
+    def admin_stylesheet_path
+      digest = Digest::SHA256.file(Rails.public_path.join("admin.css")).hexdigest.first(12)
+      "/admin.css?v=#{digest}"
     end
 
     def paginate(records)

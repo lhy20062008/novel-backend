@@ -1,0 +1,10 @@
+<nav class="admin-breadcrumb" aria-label="所在位置">
+  <ol>
+    <li><%= link_to "小说列表", admin_novels_path, class: "admin-table-link" %></li>
+    <li><span aria-hidden="true">/</span><span><%= @novel.title %></span></li>
+    <% if local_assigns[:back_path] %>
+      <li><span aria-hidden="true">/</span><%= link_to back_label, back_path, class: "admin-table-link" %></li>
+    <% end %>
+    <li aria-current="page"><span aria-hidden="true">/</span><h1><%= title %></h1></li>
+  </ol>
+</nav>

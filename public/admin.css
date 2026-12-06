@@ -120,12 +120,48 @@ a:focus-visible, summary:focus-visible { outline: 2px solid currentColor; outlin
 .admin-action-button:hover { background: #24473e; }
 .admin-action-button:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
 .admin-error { border-inline-start: 3px solid #a53f31; background: #fff1ee; color: #832f26; padding: .65rem .85rem; }
-.admin-breadcrumb { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .65rem; color: var(--muted); font-size: .875rem; }
+.admin-breadcrumb { margin-bottom: 1rem; color: var(--muted); font-size: .95rem; }
+.admin-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .55rem; margin: 0; padding: 0; list-style: none; }
+.admin-breadcrumb li { display: flex; align-items: baseline; gap: .55rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-breadcrumb h1 { margin: 0; font-size: inherit; font-weight: 700; line-height: inherit; color: var(--ink); }
 .admin-chapter-number { margin: 0 0 .3rem; color: var(--muted); font-size: .875rem; }
 .admin-version-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .85rem; }
 .admin-version-tabs a { padding: .45rem .8rem; border-radius: .4rem; color: #23584a; text-decoration: none; }
 .admin-version-tabs a:hover { background: #e7efeb; }
 .admin-version-tabs a[aria-current="page"] { background: var(--selection); color: #fff; }
+.admin-novel-tabs { padding-bottom: .65rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .85rem;
+  margin: 0 0 1rem;
+  padding: .9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--surface);
+  font-size: .875rem;
+}
+.admin-filter-field {
+  flex: 0 1 9rem;
+  min-width: min(8rem, 100%);
+  max-width: 100%;
+  padding: .4rem .65rem;
+  border: 1px solid #aabbb3;
+  border-radius: .4rem;
+  background-color: var(--surface);
+  font: inherit;
+  color: var(--ink);
+}
+.admin-filter-field, .admin-filters .admin-action-button { height: 2.35rem; }
+.admin-filter-field[type="search"] { flex: 1 1 12rem; max-width: min(16rem, 100%); appearance: none; }
+.admin-record-fields { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: .35rem 1rem; margin: 0; }
+.admin-record-fields dt { color: var(--muted); }
+.admin-record-fields dd { margin: 0; overflow-wrap: anywhere; }
+.admin-detail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-properties { padding: .75rem; background: var(--canvas); border-radius: .35rem; }
+.admin-record-section { margin-top: 1.4rem; }
+.admin-reader h2, .admin-record-section h2 { font-size: 1rem; }
 .admin-reader {
   max-width: 52rem;
   padding: clamp(1rem, 4vw, 2.2rem);

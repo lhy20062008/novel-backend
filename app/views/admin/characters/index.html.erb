@@ -1,0 +1,13 @@
+<% content_for :title, "人物 · #{@novel.title} · 后台管理" %>
+<%= render "admin/shared/novel_breadcrumb", title: "人物" %>
+<%= render "admin/shared/novel_tabs", active: :characters %>
+
+<%= form_with url: admin_novel_characters_path(@novel), method: :get, class: "admin-filters" do %>
+  <%= search_field_tag :q, @query, placeholder: "姓名", class: "admin-filter-field", aria: { label: "姓名" } %>
+  <%= submit_tag "搜索", class: "admin-action-button" %>
+<% end %>
+
+<%= render "admin/shared/entity_table", records: @characters, label: "人物", show_kind: false,
+  detail_path: ->(character) { admin_novel_character_path(@novel, character) } %>
+<%= render "admin/shared/pagination", label: "人物分页",
+  page_path: ->(page) { admin_novel_characters_path(@novel, q: @query.presence, page: page) } %>

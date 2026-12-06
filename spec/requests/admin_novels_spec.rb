@@ -45,30 +45,33 @@ RSpec.describe "Admin novels" do
     expect(response).to have_http_status(:not_found)
   end
 
-  it "opens the selected novel's chapters from its list row and paginates by descending chapter number" do
+  it "opens the selected novel's chapters by default and paginates by descending chapter number" do
     author = Author.create!(name: "佚名")
     novel = author.novels.create!(title: "目标小说")
     other = author.novels.create!(title: "其他小说")
     other.chapters.create!(position: 22, title: "其他小说的章节")
     20.times { |index| novel.chapters.create!(position: index + 1, title: "第 #{index + 1} 章") }
-    newest = novel.chapters.create!(position: 21, display_number: "第二十一", title: "最新章", status: :published,
+    newest = novel.chapters.create!(position: 21, display_number: "第二十一章", title: "最新章", status: :published,
       content: "正文", published_at: Time.current)
 
     get admin_novels_path
     html = Nokogiri::HTML(response.body)
-    entry = html.at_css('a[aria-label="章节列表（目标小说）"]')
+    expect(html.css(".admin-table a.admin-action-button").map(&:text)).to eq(%w[小说资料 小说资料])
+    entry = html.at_css('a[aria-label="小说资料（目标小说）"]')
     expect(entry["href"]).to eq(admin_novel_chapters_path(novel))
     get entry["href"]
 
     expect(response).to have_http_status(:ok)
     html = Nokogiri::HTML(response.body)
+    expect(html.at_css('.admin-novel-tabs a[aria-current="page"]').text).to eq("章节")
     expect(html.at_css(".admin-breadcrumb").text).to include("目标小说")
+    expect(html.at_css('.admin-breadcrumb li[aria-current="page"] h1').text).to eq("章节列表")
     expect(html.at_css(".admin-menu details[open] a.is-active").text).to eq("小说列表")
     rows = html.css(".admin-table tbody tr")
     expect(rows.map { |row| row.at_css("th").text }).to eq([ "最新章" ] + 20.downto(2).map { |number| "第 #{number} 章" })
     expect(html.at_css(".admin-table thead th:first-child").text).to eq("ID")
     expect(rows.first.at_css("td.admin-record-id").text).to eq(newest.id.to_s)
-    expect(rows.first.css("td:not(.admin-record-id)").first(2).map(&:text)).to eq(%w[第二十一 已发布])
+    expect(rows.first.css("td:not(.admin-record-id)").first(2).map(&:text)).to eq(%w[0021 已发布])
     expect(rows.last.css("td:not(.admin-record-id)").first(2).map(&:text)).to eq(%w[0002 未发布])
 
     get html.at_css('.admin-pagination a[rel="next"]')["href"]
@@ -88,7 +91,7 @@ RSpec.describe "Admin novels" do
   it "opens chapter details and copies the selected version from each tab" do
     author = Author.create!(name: "佚名")
     novel = author.novels.create!(title: "目标小说")
-    chapter = novel.chapters.create!(position: 1, title: "井口", content: "**第一章　井口**\n\n正文第一行\n正文第二行",
+    chapter = novel.chapters.create!(position: 1, display_number: "第一章", title: "井口", content: "**第一章　井口**\n\n正文第一行\n正文第二行",
       summary: "摘要　正文", content_short: "精简")
 
     get admin_novel_chapters_path(novel)
@@ -100,14 +103,19 @@ RSpec.describe "Admin novels" do
     expect(link["href"]).to eq(path)
 
     get path
-    tabs = Nokogiri::HTML(response.body).css(".admin-version-tabs a")
+    html = Nokogiri::HTML(response.body)
+    expect(html.at_css('.admin-breadcrumb li[aria-current="page"] h1').text).to eq("井口")
+    expect(html.at_css(".admin-chapter-number").text).to eq("第 0001 章")
+    expect(html.css(".admin-breadcrumb a").map(&:text)).to eq(%w[小说列表 章节列表])
+    expect(html.at_css(".admin-novel-tabs")).to be_nil
+    tabs = html.css('nav[aria-label="章节版本"] a')
     expect(tabs.map(&:text)).to eq(%w[正文 摘要 精简正文])
     expect(tabs.first["aria-current"]).to eq("page")
 
     tabs.zip([ chapter.content, chapter.summary, chapter.content_short ], %w[10 4 2]).each do |tab, expected, count|
       get tab["href"]
       html = Nokogiri::HTML(response.body)
-      expect(html.at_css('.admin-version-tabs a[aria-current="page"]').text).to eq(tab.text)
+      expect(html.at_css('nav[aria-label="章节版本"] a[aria-current="page"]').text).to eq(tab.text)
       expect(html.at_css(".admin-word-count").text).to eq("#{count} 字")
       button = html.at_css("[data-copy-target]")
       expect(button.text).to eq("复制#{tab.text}")

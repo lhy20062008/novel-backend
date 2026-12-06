@@ -1,0 +1,15 @@
+<% content_for :title, "元素 · #{@novel.title} · 后台管理" %>
+<%= render "admin/shared/novel_breadcrumb", title: "元素" %>
+<%= render "admin/shared/novel_tabs", active: :elements %>
+
+<%= form_with url: admin_novel_elements_path(@novel), method: :get, class: "admin-filters" do %>
+  <%= search_field_tag :q, @query, placeholder: "名称", class: "admin-filter-field", aria: { label: "名称" } %>
+  <%= select_tag :kind, options_for_select(@kinds.map { |kind| [ admin_element_kind(kind), kind ] }, @kind),
+    include_blank: "全部类型", class: "admin-filter-field", aria: { label: "类型" } %>
+  <%= submit_tag "搜索", class: "admin-action-button" %>
+<% end %>
+
+<%= render "admin/shared/entity_table", records: @elements, label: "元素", show_kind: true,
+  detail_path: ->(element) { admin_novel_element_path(@novel, element) } %>
+<%= render "admin/shared/pagination", label: "元素分页",
+  page_path: ->(page) { admin_novel_elements_path(@novel, q: @query.presence, kind: @kind, page: page) } %>

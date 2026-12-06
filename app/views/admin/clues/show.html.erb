@@ -1,0 +1,72 @@
+<% content_for :title, "#{@clue.title} · 线索 · 后台管理" %>
+<%= render "admin/shared/novel_breadcrumb", title: @clue.title, back_path: admin_novel_clues_path(@novel), back_label: "线索" %>
+
+<section class="admin-reader">
+  <dl class="admin-record-fields">
+    <dt>ID</dt><dd><%= @clue.id %></dd>
+    <dt>类型</dt><dd><%= Admin::NovelRecordsHelper::CLUE_KINDS.fetch(@clue.kind) %></dd>
+    <dt>状态</dt><dd><%= Admin::NovelRecordsHelper::CLUE_STATUSES.fetch(@clue.status) %></dd>
+    <dt>关系或动作</dt><dd><%= @clue.predicate %></dd>
+    <dt>故事时间</dt><dd><%= @clue.story_time_label.presence || "—" %></dd>
+    <dt>更新时间</dt><dd><%= admin_updated_time(@clue) %></dd>
+  </dl>
+  <h2>描述</h2>
+  <p class="admin-detail-text"><%= @clue.description.presence || "暂无描述。" %></p>
+</section>
+
+<section class="admin-record-section">
+  <h2>参与者</h2>
+  <% if @participants.empty? %>
+    <p class="admin-empty">暂无参与者。</p>
+  <% else %>
+    <div class="admin-table-panel">
+      <table class="admin-table">
+        <thead>
+          <tr><th scope="col" class="admin-record-id">ID</th><th scope="col">人物或元素</th><th scope="col">角色</th><th scope="col">事件时年龄</th></tr>
+        </thead>
+        <tbody>
+          <% @participants.each do |participant| %>
+            <tr>
+              <td class="admin-record-id"><%= participant.id %></td>
+              <th scope="row">
+                <% if participant.character %>
+                  <%= link_to participant.character.name, admin_novel_character_path(@novel, participant.character), class: "admin-table-link" %>
+                <% else %>
+                  <%= link_to participant.novel_element.name, admin_novel_element_path(@novel, participant.novel_element), class: "admin-table-link" %>
+                <% end %>
+              </th>
+              <td><%= participant.role %></td>
+              <td><%= participant.age_at_event.nil? ? "—" : "#{participant.age_at_event} 岁" %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</section>
+
+<section class="admin-record-section">
+  <h2>章节出处</h2>
+  <% if @sources.empty? %>
+    <p class="admin-empty">暂无章节出处。</p>
+  <% else %>
+    <div class="admin-table-panel">
+      <table class="admin-table">
+        <thead>
+          <tr><th scope="col" class="admin-record-id">ID</th><th scope="col">章节</th><th scope="col">出处类型</th><th scope="col">定位</th><th scope="col">摘录</th></tr>
+        </thead>
+        <tbody>
+          <% @sources.each do |source| %>
+            <tr>
+              <td class="admin-record-id"><%= source.id %></td>
+              <th scope="row"><%= admin_chapter_link(@novel, source.chapter) %></th>
+              <td><%= Admin::NovelRecordsHelper::SOURCE_KINDS.fetch(source.kind) %></td>
+              <td><%= source.locator.presence || "—" %></td>
+              <td class="admin-detail-text"><%= source.excerpt.presence || "—" %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% end %>
+</section>

@@ -1,11 +1,10 @@
 module Admin
-  class ChaptersController < BaseController
+  class ChaptersController < NovelRecordsController
     VERSIONS = { "content" => [ "正文", :content ], "summary" => [ "摘要", :summary ],
       "short" => [ "精简正文", :content_short ] }.freeze
 
     self.allow_forgery_protection = true
     protect_from_forgery with: :exception, only: :publish
-    before_action :load_novel
 
     def index
       load_chapters
@@ -46,13 +45,9 @@ module Admin
 
     private
 
-    def load_novel
-      @novel = Novel.find(params[:novel_id])
-    end
-
     def load_chapters
       @chapters = paginate(@novel.chapters.order(position: :desc))
-        .select(:id, :position, :display_number, :title, :status, :published_at, :updated_at)
+        .select(:id, :position, :title, :status, :published_at, :updated_at)
     end
 
     def list_page_for(chapter)

@@ -29,8 +29,10 @@
             <td><span class="admin-status"><%= serialization.fetch(novel.serialization_status) %></span></td>
             <td><span class="admin-status <%= "is-published" if novel.publication_status_published? %>"><%= publication.fetch(novel.publication_status) %></span></td>
             <td><%= time_tag novel.updated_at, novel.updated_at.to_time.getlocal.strftime("%Y-%m-%d %H:%M:%S") %></td>
-            <td><%= link_to "章节列表", admin_novel_chapters_path(novel), class: "admin-action-button",
-              aria: { label: "章节列表（#{novel.title}）" } %></td>
+            <td>
+              <%= link_to "小说资料", admin_novel_chapters_path(novel), class: "admin-action-button",
+                aria: { label: "小说资料（#{novel.title}）" } %>
+            </td>
           </tr>
         <% end %>
       </tbody>

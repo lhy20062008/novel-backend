@@ -1,0 +1,3 @@
+<% content_for :title, "#{@character.name} · 人物 · 后台管理" %>
+<%= render "admin/shared/novel_breadcrumb", title: @character.name, back_path: admin_novel_characters_path(@novel), back_label: "人物" %>
+<%= render "admin/shared/entity_detail", record: @character, element: false %>

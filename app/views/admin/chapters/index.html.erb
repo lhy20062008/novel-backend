@@ -1,10 +1,6 @@
 <% content_for :title, "章节列表 · #{@novel.title} · 后台管理" %>
-<nav class="admin-breadcrumb" aria-label="所在位置">
-  <%= link_to "小说列表", admin_novels_path, class: "admin-table-link" %>
-  <span aria-hidden="true">/</span>
-  <span><%= @novel.title %></span>
-</nav>
-<h1>章节列表</h1>
+<%= render "admin/shared/novel_breadcrumb", title: "章节列表" %>
+<%= render "admin/shared/novel_tabs", active: :chapters %>
 
 <% if @publication_error %>
   <p class="admin-error" role="alert"><%= @publication_error %></p>
@@ -30,7 +26,7 @@
         <% @chapters.each do |chapter| %>
           <tr>
             <td class="admin-record-id"><%= chapter.id %></td>
-            <td><%= chapter.display_number.presence || format("%04d", chapter.position) %></td>
+            <td><%= admin_chapter_number(chapter) %></td>
             <th scope="row"><%= chapter.title %></th>
             <td><span class="admin-status <%= "is-published" if chapter.published? %>"><%= Chapter::PUBLICATION_STATUSES.fetch(chapter.status) %></span></td>
             <td>

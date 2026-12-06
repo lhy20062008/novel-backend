@@ -16,6 +16,7 @@ Rails.application.routes.draw do
         resources :chapters, only: %i[index show] do
           post :publish, on: :member
         end
+        resources :characters, :elements, :clues, only: %i[index show]
       end
     end
 

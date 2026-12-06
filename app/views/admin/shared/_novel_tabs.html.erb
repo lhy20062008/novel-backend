@@ -1,0 +1,10 @@
+<nav class="admin-version-tabs admin-novel-tabs" aria-label="小说资料">
+  <% {
+    chapters: [ "章节", admin_novel_chapters_path(@novel) ],
+    characters: [ "人物", admin_novel_characters_path(@novel) ],
+    elements: [ "元素", admin_novel_elements_path(@novel) ],
+    clues: [ "线索", admin_novel_clues_path(@novel) ]
+  }.each do |tab, (label, path)| %>
+    <%= link_to label, path, aria: { current: ("page" if tab == active) } %>
+  <% end %>
+</nav>

@@ -1,0 +1,43 @@
+<% content_for :title, "线索 · #{@novel.title} · 后台管理" %>
+<% kinds = Admin::NovelRecordsHelper::CLUE_KINDS %>
+<% statuses = Admin::NovelRecordsHelper::CLUE_STATUSES %>
+<%= render "admin/shared/novel_breadcrumb", title: "线索" %>
+<%= render "admin/shared/novel_tabs", active: :clues %>
+
+<%= form_with url: admin_novel_clues_path(@novel), method: :get, class: "admin-filters" do %>
+  <%= select_tag :kind, options_for_select(kinds.invert, @kind), include_blank: "全部类型",
+    class: "admin-filter-field", aria: { label: "类型" } %>
+  <%= select_tag :status, options_for_select(statuses.invert, @status), include_blank: "全部状态",
+    class: "admin-filter-field", aria: { label: "状态" } %>
+  <%= submit_tag "搜索", class: "admin-action-button" %>
+<% end %>
+
+<% if @clues.empty? %>
+  <p class="admin-empty">暂无符合条件的线索。</p>
+<% else %>
+  <div class="admin-table-panel">
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th scope="col" class="admin-record-id">ID</th><th scope="col">标题</th><th scope="col">类型</th>
+          <th scope="col">状态</th><th scope="col">故事时间</th><th scope="col">更新时间</th><th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @clues.each do |clue| %>
+          <tr>
+            <td class="admin-record-id"><%= clue.id %></td>
+            <th scope="row"><%= clue.title %></th>
+            <td><%= kinds.fetch(clue.kind) %></td>
+            <td><span class="admin-status"><%= statuses.fetch(clue.status) %></span></td>
+            <td><%= clue.story_time_label.presence || "—" %></td>
+            <td><%= admin_updated_time(clue) %></td>
+            <td><%= link_to "详情", admin_novel_clue_path(@novel, clue), class: "admin-action-button", aria: { label: "详情（#{clue.title}）" } %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+<% end %>
+<%= render "admin/shared/pagination", label: "线索分页",
+  page_path: ->(page) { admin_novel_clues_path(@novel, kind: @kind, status: @status, page: page) } %>

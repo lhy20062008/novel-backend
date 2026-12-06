@@ -1,0 +1,30 @@
+<% if records.empty? %>
+  <p class="admin-empty">暂无符合条件的<%= label %>。</p>
+<% else %>
+  <div class="admin-table-panel">
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th scope="col" class="admin-record-id">ID</th>
+          <th scope="col"><%= show_kind ? "名称" : "姓名" %></th>
+          <% if show_kind %><th scope="col">类型</th><% end %>
+          <th scope="col">首次出场章节</th>
+          <th scope="col">更新时间</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% records.each do |record| %>
+          <tr>
+            <td class="admin-record-id"><%= record.id %></td>
+            <th scope="row"><%= record.name %></th>
+            <% if show_kind %><td><%= admin_element_kind(record.kind) %></td><% end %>
+            <td><%= admin_chapter_link(@novel, record.first_appearance_chapter) %></td>
+            <td><%= admin_updated_time(record) %></td>
+            <td><%= link_to "详情", detail_path.call(record), class: "admin-action-button", aria: { label: "详情（#{record.name}）" } %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+<% end %>
