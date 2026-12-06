@@ -134,7 +134,7 @@ class NovelBrowserController < ActionController::Base
     return render plain: "重写任务需要使用本机 Redis。", status: :service_unavailable unless Novels::SummaryRewrites.local_queue?
 
     task = rewrites.create(book: @book.name, chapter: @chapter.position, chapter_id: @chapter.id,
-      kind: "imported_rewrite", instruction: instruction, revision: Novels::ChapterRewrite.revision(@chapter))
+      kind: "imported_rewrite", instruction: instruction, revision: @chapter.manuscript_revision)
     raise ActiveJob::EnqueueError unless Novels::ChapterRewriteJob.perform_later(task.fetch("id"))
 
     redirect_to novel_browser_imported_rewrite_path(@book.name, @chapter.position, task.fetch("id")), status: :see_other

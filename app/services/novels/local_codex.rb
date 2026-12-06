@@ -159,22 +159,6 @@ module Novels
       raise InvalidOutput, "本地模型未返回有效的章节评分。"
     end
 
-    def rewrite_paragraph(instruction:, context:, text:)
-      prompt = <<~TEXT
-        按指定意见修改下面这一段小说正文。保留无关细节、人物视角和叙述风格，只输出修改后的这一段纯文本，不附标题、解释或其他段落。
-
-        修改意见
-        #{instruction}
-
-        参考资料
-        #{context}
-
-        原段落
-        #{text}
-      TEXT
-      generate(prompt, label: "正文段落", timeout: 120)
-    end
-
     def rewrite_passages(instruction:, context:, passages:)
       prompt = <<~TEXT
         根据修改意见，优先局部修正小说正文。选出最多三个必须改动的段落，其余段落保持原样。

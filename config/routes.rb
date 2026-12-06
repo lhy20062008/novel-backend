@@ -12,6 +12,7 @@ Rails.application.routes.draw do
 
     namespace :admin do
       get "/", to: redirect("admin/novels", status: 302), as: :root
+      resources :jobs, only: :index
       resources :novels, only: :index do
         resources :chapters, only: %i[index show] do
           post :publish, on: :member

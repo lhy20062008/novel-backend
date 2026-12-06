@@ -6,7 +6,8 @@ module Admin
 
     PER_PAGE = 20
     MENU = [
-      { label: "小说管理", items: [ { label: "小说列表", route: :admin_novels_path } ] }
+      { label: "小说管理", items: [ { label: "小说列表", route: :admin_novels_path } ] },
+      { label: "任务管理", items: [ { label: "Job 列表", route: :admin_jobs_path } ] }
     ].freeze
 
     helper_method :admin_menu, :admin_stylesheet_path

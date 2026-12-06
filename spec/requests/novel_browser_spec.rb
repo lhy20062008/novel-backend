@@ -439,7 +439,6 @@ RSpec.describe "Local novel browser" do
         .and_return({ 4 => [ review_issue("both", "区分两次察看") ] }, {})
       expect(codex).to receive(:rewrite).with(version: "summary", instruction: "区分两次察看", context: anything, text: summary)
         .and_return("井边\n\n他两次看见井壁。")
-      expect(codex).not_to receive(:rewrite_paragraph)
       expect(codex).to receive(:rewrite).with(version: "content", instruction: "区分两次察看", context: anything, text: prose)
         .and_return("第四章　井边\n\n他先看见井壁，随后看见水面。")
       expect(codex).to receive(:review).with(stage: "改稿一致性复核", positions: [ 4 ],
@@ -1101,8 +1100,8 @@ RSpec.describe "Local novel browser" do
       Nokogiri::HTML(response.body).css(".manuscript-actions form button").map { |button| button.text.strip }
     end
 
-    def generation_fields
-      get first_chapter_path
+    def generation_fields(path = first_chapter_path)
+      get path
       form = Nokogiri::HTML(response.body).at_css('form[action$="/content/generations"]')
       form.css("input[type=hidden][name]").to_h { |input| [ input["name"], input["value"] ] }
     end
@@ -1149,6 +1148,40 @@ RSpec.describe "Local novel browser" do
       expect(chapter_actions).to be_empty
     end
 
+    it "retries a copied chapter and passes only a short excerpt of the preceding prose" do
+      header = "status: approved\nupdated: 2026-12-04T18:30:00+08:00\n\n"
+      previous_body = "沈砚放下井绳，提灯走下潮湿的青石阶。一层薄雾贴着井壁，灯火在风里颤了几下，井底静得能听见鞋底磨过青苔。\n\n鱼跃出水面。"
+      summary.write(header + "第一章　石阶\n\n他进井查看水痕。")
+      content.write(header + "第一章　石阶\n\n#{previous_body}")
+      @drafts.join("0002_summary.txt").write("第二章　集市\n\n他去城里买绳。")
+      next_path = novel_browser_chapter_path(book_name, "0002")
+      next_generation_path = novel_browser_content_generations_path(book_name, "0002")
+      fields = generation_fields(next_path)
+      expect(codex).to receive(:write_content).with(number: "0002", context: anything, summary: anything).ordered do |context:, **|
+        expect(context).to include("他进井查看水痕。", "鱼跃出水面。")
+        expect(context).not_to include("沈砚放下井绳")
+        "第二章　集市\n\n#{previous_body}"
+      end
+      expect(codex).to receive(:write_content).with(number: "0002", context: anything, summary: anything,
+        format_feedback: "第 2 章正文与第 1 章重复（100%）。").ordered.and_return("第二章　集市\n\n他带着钱去集市买绳。")
+
+      perform_enqueued_jobs(only: Novels::ContentGenerationJob) { post next_generation_path, params: fields }
+      expect(@drafts.join("0002.txt").read).to start_with("status: draft").and include("他带着钱去集市买绳。")
+    end
+
+    it "leaves the manuscript empty if both attempts have the wrong chapter number" do
+      fields = generation_fields
+      wrong_body = "第二章　井下\n\n他听见了水声。"
+      expect(codex).to receive(:write_content).with(number: "0001", context: anything, summary: anything).ordered.and_return(wrong_body)
+      expect(codex).to receive(:write_content).with(number: "0001", context: anything, summary: anything,
+        format_feedback: "应生成第 1 章，正文标题却是第 2 章。").ordered.and_return(wrong_body)
+
+      perform_enqueued_jobs(only: Novels::ContentGenerationJob) { post generation_path, params: fields }
+      follow_redirect!
+      expect(response.body).to include("应生成第 1 章，正文标题却是第 2 章。")
+      expect(content).not_to exist
+    end
+
     it "rejects an obsolete summary submission and preserves content written during generation" do
       fields = generation_fields
       summary.write(summary.read + "\n作者补充。")
@@ -1157,7 +1190,7 @@ RSpec.describe "Local novel browser" do
 
       allow(codex).to receive(:write_content) do
         content.write("作者先写入的正文。")
-        "生成的正文。"
+        "第一章　少一声\n\n生成的正文。"
       end
       fields = generation_fields
       perform_enqueued_jobs(only: Novels::ContentGenerationJob) { post generation_path, params: fields }

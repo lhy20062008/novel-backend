@@ -1,14 +1,8 @@
-require "set"
-
 module Novels
   class ChapterRewrite
     HIGH_OVERLAP = 0.6
     DEFAULT_INSTRUCTION = "保留章名、既定情节、人物视角和设定。优先解决本章最影响阅读的不足，删掉无实质推进的重复段落，" \
       "让关键行动推动情节，用具体选择和对白体现人物动机。保留合理悬念和有效段落。"
-
-    def self.revision(chapter)
-      chapter.manuscript_revision
-    end
 
     def initialize(library:, book:, chapter:)
       @library = library
@@ -46,7 +40,6 @@ module Novels
           write_files.call
         end
       end
-      self.class.revision(@chapter)
     end
 
     private
@@ -143,7 +136,7 @@ module Novels
     end
 
     def verify_revision!(revision)
-      return if self.class.revision(@chapter) == revision
+      return if @chapter.manuscript_revision == revision
 
       raise LocalCodex::Error, "数据库里的摘要或正文已发生改动，请刷新后重试。"
     end

@@ -1,17 +1,8 @@
 module Novels
   class AutomaticWriting
     MAX_REVISIONS = 2
-    MAX_BODY_OVERLAP = 0.6
     SOURCE_VERSIONS = { "summary" => :summary, "content" => :content, "short" => :content_short }.freeze
     class InvalidManuscript < LocalCodex::Error; end
-    class InvalidBody < InvalidManuscript
-      attr_reader :position
-
-      def initialize(position, message)
-        @position = position
-        super(message)
-      end
-    end
 
     def initialize(task)
       @task = task
@@ -159,26 +150,16 @@ module Novels
         entry = chapter(number)
         @imported_history[number]&.fetch("content").present? || (entry["content_passed"] && !entry["rejected"] && !entry["skipped"])
       end
-      reference = previous_context(previous) if previous
+      if previous
+        entry = @imported_history[previous] || chapter(previous)
+        summary = excerpt(entry["summary"], 600) if entry["summary"].present?
+        reference = ChapterContent.previous_context(summary, entry["content"])
+      end
       context = [ @context, reference, "作者补充\n#{@task.prompt}" ].compact.join("\n\n")
-      generate_content(position, context)
-    end
-
-    def previous_context(position)
-      entry = @imported_history[position] || chapter(position)
-      summary = entry["summary"]
-      content = entry["content"].to_s
-      tail_length = [ content.length / 4, 400 ].min
-      [ ("前一章摘要\n#{excerpt(summary, 600)}" if summary.present?),
-        ("前一章结尾节选，仅供衔接\n#{content.last(tail_length)}" if tail_length.positive?) ].compact.join("\n\n")
-    end
-
-    def generate_content(position, context)
-      summary = chapter(position).fetch("summary")
-      require_body(position, @codex.write_content(number: position, context: context, summary: summary))
-    rescue InvalidManuscript, LocalCodex::InvalidOutput => error
-      @task.audit!("content_generation_retried", position: position, details: { message: error.message })
-      require_body(position, @codex.write_content(number: position, context: context, summary: summary, format_feedback: error.message))
+      ChapterContent.generate(@codex, number: position, context: context, summary: chapter(position).fetch("summary"),
+        references: content_references(position)) do |error|
+        @task.audit!("content_generation_retried", position: position, details: { message: error.message })
+      end
     end
 
     def review_chapter(position, version)
@@ -215,7 +196,7 @@ module Novels
       current = entry.fetch(version)
       text = validated_revision(position, version, current) do
         candidate = @codex.rewrite(version: version, instruction: feedback, context: context, text: current)
-        version == "summary" ? normalize_summary(position, candidate) : require_body(position, candidate)
+        version == "summary" ? normalize_summary(position, candidate) : ChapterContent.normalize(position, candidate, content_references(position))
       end
       round = entry.fetch("#{version}_round", 0) + 1
       updated = entry.except("feedback").merge(version => text, "#{version}_round" => round)
@@ -292,8 +273,6 @@ module Novels
         feedback = entry["final_feedback"]
         next unless feedback && !entry["skipped"]
 
-        # Persisted feedback from before scoped reviews applied to both files.
-        feedback = [ { "target" => "both", "feedback" => feedback } ] if feedback.is_a?(String)
         round = entry.fetch("final_round", 0) + 1
         updated = entry.except("final_feedback").merge("final_round" => round)
         begin
@@ -333,10 +312,11 @@ module Novels
 
     def revise_final_content(position, text, context, issues)
       instruction = revision_instructions(issues)
-      revised = revise_paragraphs(text, context, issues) || revise_passages(text, context, instruction)
-      return validate_content(position, clean_manuscript(position, revised)) if revised
+      revised = revise_passages(text, context, instruction)
+      return ChapterContent.validate(position, clean_manuscript(position, revised), content_references(position)) if revised
 
-      require_body(position, @codex.rewrite(version: "content", instruction: instruction, context: context, text: text))
+      revised = @codex.rewrite(version: "content", instruction: instruction, context: context, text: text)
+      ChapterContent.normalize(position, revised, content_references(position))
     end
 
     def revise_passages(text, context, instruction)
@@ -345,24 +325,6 @@ module Novels
 
       patches = @codex.rewrite_passages(instruction: instruction, context: context, passages: passages.paragraphs)
       passages.apply(patches)
-    end
-
-    def revise_paragraphs(text, context, issues)
-      paragraphs = text.split(/\r?\n[ \t]*\r?\n/).map(&:strip)
-      by_paragraph = issues.group_by { |issue| issue["paragraph"] }
-      return unless by_paragraph.all? do |paragraph, notes|
-        paragraph.present? && !Library.chapter_title(paragraph) && paragraphs.count(paragraph) == 1 &&
-          text.scan(paragraph).size == 1 && notes.all? { |issue| issue["target"] == "content" }
-      end
-
-      replacements = by_paragraph.map do |paragraph, notes|
-        revised = @codex.rewrite_paragraph(instruction: revision_instructions(notes), context: context, text: paragraph)
-        return if revised.blank? || revised.match?(/\r?\n[ \t]*\r?\n/) || Library.chapter_title(revised.lines.first) ||
-          ManuscriptNotes.contaminated?(revised)
-
-        [ paragraph, revised ]
-      end.to_h
-      text.gsub(Regexp.union(replacements.keys)) { |paragraph| replacements.fetch(paragraph) }
     end
 
     def chapter_material(position, entry)
@@ -390,36 +352,14 @@ module Novels
       "第#{position}章　#{title}\n\n#{body}"
     end
 
-    def require_body(position, text)
-      lines = text.lines
-      heading = lines.first(8).index { |line| Library.chapter_title(line) }
-      raise InvalidManuscript, "第 #{position} 章缺少章标题。" unless heading
-
-      manuscript = clean_manuscript(position, lines.drop(heading).join.strip)
-      body = manuscript.partition("\n").last
-      raise InvalidManuscript, "第 #{position} 章缺少正文内容。" if body.blank?
-
-      validate_content(position, manuscript)
-    end
-
-    def validate_content(position, content)
-      heading_position = Library.chapter_position(content.lines.first)
-      if heading_position && heading_position != position
-        raise InvalidBody.new(position, "应生成第 #{position} 章，正文标题却是第 #{heading_position} 章。")
-      end
-
+    def content_references(position)
       earlier = @task.novel.chapters.where(position: ...position).where.not(content: nil).order(:position).pluck(:position, :content)
       reviewed = @task.checkpoints.filter_map do |number, entry|
         if number.to_i < position && entry["content_passed"] && !entry["rejected"] && !entry["skipped"] && entry["content"].present?
           [ number.to_i, entry["content"] ]
         end
       end.to_h
-      match = ManuscriptOverlap.strongest(ManuscriptOverlap.normalized_body(content), reviewed.merge(earlier.to_h))
-      if match && match.ratio >= MAX_BODY_OVERLAP
-        raise InvalidBody.new(position, "第 #{position} 章正文与第 #{match.position} 章重复（#{(match.ratio * 100).round}%）。")
-      end
-
-      content
+      reviewed.merge(earlier.to_h)
     end
 
     def clean_manuscript(position, text)
@@ -464,7 +404,7 @@ module Novels
         end
       end
       imported.each { |record, local| sync_imported_files(book, record, local) }
-    rescue InvalidBody => error
+    rescue ChapterContent::InvalidBody => error
       @task.reload
       position = error.position
       entry = chapter(position).except("content", "content_passed", "content_round", "feedback", "final_feedback",
@@ -488,7 +428,7 @@ module Novels
       end
 
       entry = chapter(position)
-      content = validate_content(position, clean_manuscript(position, entry.fetch("content")))
+      content = ChapterContent.validate(position, clean_manuscript(position, entry.fetch("content")), content_references(position))
       summary = clean_manuscript(position, entry.fetch("summary"))
       attributes = ChapterImport.chapter_attributes(position: position, content: content,
         summary: summary, content_short: source(position, "short")["text"])

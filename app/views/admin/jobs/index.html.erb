@@ -1,0 +1,28 @@
+<% content_for :title, "Job 列表 · 后台管理" %>
+
+<h1>Job 列表</h1>
+
+<div class="admin-table-panel">
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th scope="col">名称</th>
+        <th scope="col">参数说明</th>
+        <th scope="col">功能说明</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @jobs.each do |job, details| %>
+        <tr>
+          <th scope="row"><code><%= job.name %></code></th>
+          <td>
+            <% details.fetch(:parameters).each do |parameter| %>
+              <div><%= parameter %></div>
+            <% end %>
+          </td>
+          <td><%= details.fetch(:description) %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
