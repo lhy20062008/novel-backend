@@ -1,4 +1,4 @@
-module NovelBrowser
+module Novels
   class AutomaticWriting
     MAX_REVISIONS = 2
     MAX_BODY_OVERLAP = 0.6

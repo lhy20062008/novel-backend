@@ -1,6 +1,6 @@
 require "set"
 
-module NovelBrowser
+module Novels
   class ChapterRewrite
     HIGH_OVERLAP = 0.6
     DEFAULT_INSTRUCTION = "保留章名、既定情节、人物视角和设定。优先解决本章最影响阅读的不足，删掉无实质推进的重复段落，" \

@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe NovelBrowser::LocalCodex do
+RSpec.describe Novels::LocalCodex do
   subject(:codex) { described_class.new }
 
   let(:options) { { stage: "整体审核", positions: [ 17, 18 ], material: "两章的摘要", summary_only: true } }

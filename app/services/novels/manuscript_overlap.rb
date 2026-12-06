@@ -1,4 +1,4 @@
-module NovelBrowser
+module Novels
   module ManuscriptOverlap
     Match = Data.define(:position, :ratio, :exact)
 

@@ -19,7 +19,7 @@ module Admin
       @chapter = @novel.chapters.find(params[:id])
       @version_label, column = selected
       @text = @chapter.public_send(column)
-      @word_count = NovelBrowser::Library.word_count(@text.to_s)
+      @word_count = Novels::Library.word_count(@text.to_s)
       @list_page = list_page_for(@chapter)
     end
 

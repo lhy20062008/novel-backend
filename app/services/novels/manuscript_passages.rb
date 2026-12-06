@@ -1,4 +1,4 @@
-module NovelBrowser
+module Novels
   class ManuscriptPassages
     attr_reader :paragraphs
 

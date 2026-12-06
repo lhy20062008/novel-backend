@@ -1,4 +1,4 @@
-module NovelBrowser
+module Novels
   class ChapterScoring
     WEIGHTS = { "plot" => 4, "character" => 3, "prose" => 3 }.freeze
     OVERLAP_DEDUCTIONS = { 0.6 => 1.8, 0.4 => 1.2, 0.3 => 0.7 }.freeze

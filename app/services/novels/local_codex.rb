@@ -3,7 +3,7 @@ require "timeout"
 require "rbconfig"
 require "json"
 
-module NovelBrowser
+module Novels
   class LocalCodex
     class Error < StandardError; end
     class InvalidOutput < Error; end

@@ -1,4 +1,4 @@
-module NovelBrowser
+module Novels
   module ManuscriptNotes
     class Contaminated < StandardError; end
 

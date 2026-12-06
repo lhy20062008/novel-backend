@@ -5,7 +5,7 @@ require "stringio"
 require "tempfile"
 require "time"
 
-module NovelBrowser
+module Novels
   class Library
     class SyncError < StandardError; end
 

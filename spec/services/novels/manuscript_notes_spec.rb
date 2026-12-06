@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe NovelBrowser::ManuscriptNotes do
+RSpec.describe Novels::ManuscriptNotes do
   let(:story) { "第一章　井口\n\n他听见井底传来一声回响。" }
 
   it "removes detached English or Chinese notes and Markdown-formatted word counts from the end" do

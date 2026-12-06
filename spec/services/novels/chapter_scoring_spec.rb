@@ -1,14 +1,14 @@
 require "rails_helper"
 
-RSpec.describe NovelBrowser::ChapterScoring do
+RSpec.describe Novels::ChapterScoring do
   let(:author) { Author.create!(name: "测试作者") }
   let(:novel) { Novel.create!(title: "测试小说", author: author) }
-  let(:codex) { instance_double(NovelBrowser::LocalCodex) }
+  let(:codex) { instance_double(Novels::LocalCodex) }
   let(:dimensions) { { "plot" => 9, "character" => 8, "prose" => 7 } }
   let(:body) { "他循着井绳爬上石阶，推开半掩的门，听见城里的钟声。" }
 
   before do
-    allow(NovelBrowser::LocalCodex).to receive(:new).and_return(codex)
+    allow(Novels::LocalCodex).to receive(:new).and_return(codex)
   end
 
   it "uses the five nearest earlier chapters in chronological order and records a match outside that window" do
@@ -43,7 +43,7 @@ RSpec.describe NovelBrowser::ChapterScoring do
       dimensions
     end
 
-    expect { described_class.call(chapter_id: chapter.id) }.to raise_error(NovelBrowser::LocalCodex::Error, /稿|改动/)
+    expect { described_class.call(chapter_id: chapter.id) }.to raise_error(Novels::LocalCodex::Error, /稿|改动/)
     expect(chapter.reload).to have_attributes(score: nil, score_result: nil)
   end
 end

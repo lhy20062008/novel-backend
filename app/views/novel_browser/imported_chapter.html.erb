@@ -6,7 +6,7 @@
 </div>
 
 <nav class="versions" aria-label="章节版本">
-  <% NovelBrowser::Library::VERSIONS.each do |key, label| %>
+  <% Novels::Library::VERSIONS.each do |key, label| %>
     <%= link_to label, novel_browser_imported_chapter_path(@book.name, @chapter.position, version: key),
       aria: { current: key == @version ? "page" : nil } %>
   <% end %>

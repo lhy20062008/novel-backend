@@ -1,18 +1,14 @@
-module NovelBrowser
+module Novels
   class ChapterImport
     class StaleManuscript < StandardError; end
     class MetadataNotUpdated < StandardError; end
-    class AlreadyImported < StandardError
-      def initialize
-        super("此章节已入库，网页稿件为只读。")
-      end
-    end
+    class AlreadyImported < StandardError; end
 
     def self.ensure_unimported!(title, number)
       return unless local_database?
 
       imported = Chapter.uncached { Chapter.for_novel_title(title).exists?(position: number.to_i) }
-      raise AlreadyImported if imported
+      raise AlreadyImported, "此章节已入库，网页稿件为只读。" if imported
     end
 
     def self.with_unimported(title, number)
@@ -61,8 +57,6 @@ module NovelBrowser
     end
 
     def import!(revision:)
-      self.class.ensure_unimported!(@title, @position)
-      current_manuscript!(revision)
       record, content, summary = persist!(revision)
       failures = { "content" => content, "summary" => summary }.filter_map do |version, manuscript|
         next unless manuscript&.text.present?
@@ -71,11 +65,9 @@ module NovelBrowser
           imported_at: record.created_at, utc_offset: content.updated.utc_offset)
         Library::VERSIONS.fetch(version) unless result == :approved
       end
-      if failures.any?
-        raise MetadataNotUpdated, "章节已入库，但#{failures.join('、')}的审核状态或更新时间未能同步。请检查文件是否已修改或不可写。"
-      end
+      return record if failures.empty?
 
-      record
+      raise MetadataNotUpdated, "章节已入库，但#{failures.join('、')}的审核状态或更新时间未能同步。请检查文件是否已修改或不可写。"
     end
 
     private
@@ -87,14 +79,13 @@ module NovelBrowser
           self.class.with_unimported(@title, @position) do
             novel = Novel.find_by(title: @title)
             novel ||= Novel.create!(title: @title, author: Author.find_or_create_by!(name: "佚名"))
-            novel.with_lock do
-              content = current_manuscript!(revision)
-              summary = @library.read_manuscript(@chapter.files["summary"])
-              attributes = self.class.chapter_attributes(position: @position, content: content.text,
-                summary: summary&.text, content_short: @library.read_manuscript(@chapter.files["short"])&.text)
-              record = novel.chapters.create!(**attributes, position: @position, status: :unpublished)
-              [ record, content, summary ]
-            end
+            novel.lock!
+            content = current_manuscript!(revision)
+            summary = @library.read_manuscript(@chapter.files["summary"])
+            attributes = self.class.chapter_attributes(position: @position, content: content.text,
+              summary: summary&.text, content_short: @library.read_manuscript(@chapter.files["short"])&.text)
+            record = novel.chapters.create!(**attributes, position: @position, status: :unpublished)
+            [ record, content, summary ]
           end
         end
       rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => error

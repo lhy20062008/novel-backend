@@ -7,7 +7,7 @@
 <% if @book.documents.any? || @imported_available %>
   <nav class="document-links" aria-label="小说工具">
     <% @book.documents.each_key do |key| %>
-      <%= link_to NovelBrowser::Library::DOCUMENTS.fetch(key).last, novel_browser_document_path(@book.name, key) %>
+      <%= link_to Novels::Library::DOCUMENTS.fetch(key).last, novel_browser_document_path(@book.name, key) %>
       <% if key == "outline" && @writing_positions.present? %>
         <button type="button" class="novel-dialog-trigger" data-open-dialog="novel-writing-dialog" aria-haspopup="dialog" aria-controls="novel-writing-dialog">自动写作</button>
       <% end %>
@@ -70,7 +70,7 @@
           <%= link_to novel_browser_chapter_path(@book.name, chapter.number), class: "chapter-row" do %>
             <span class="chapter-number"><%= chapter.number %></span>
             <strong><%= chapter.title || "第 #{chapter.number.to_i} 章" %></strong>
-            <span class="file-types"><%= NovelBrowser::Library::VERSIONS.select { |key, _| chapter.files.key?(key) }.values.join(" · ") %></span>
+            <span class="file-types"><%= Novels::Library::VERSIONS.select { |key, _| chapter.files.key?(key) }.values.join(" · ") %></span>
           <% end %>
         <% end %>
       </li>
