@@ -14,12 +14,7 @@ module Admin
         description: "为未入库章节的摘要或正文生成候选稿，等待作者应用。"
       },
       Novels::WritingJob => {
-        parameters: [
-          "perform 的 id（必填），NovelWritingTask 记录的数据库 ID。",
-          "start! 的 book_name（必填），小说目录名。",
-          "start! 的 count（选填），默认 #{NovelWritingTask::DEFAULT_CHAPTERS} 章，最多 #{NovelWritingTask::MAX_CHAPTERS} 章。",
-          "start! 的 prompt（选填），补充写作提示。"
-        ],
+        parameters: [ "task_id（必填），已创建的 NovelWritingTask 记录的数据库 ID。" ],
         description: "自动生成并审核摘要与正文，完成整体复核后批量入库。"
       }
     }.freeze

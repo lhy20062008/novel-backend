@@ -127,7 +127,7 @@ RSpec.describe "Local novel browser" do
       perform_enqueued_jobs(only: Novels::WritingJob)
       expect(task.reload).to be_failed
       expect(task.audit_logs.where(event: "skipped", position: 2)).to exist
-      expect { Novels::WritingJob.resume!(task) }.to have_enqueued_job(Novels::WritingJob).with(task.id)
+      expect { NovelWritingTask.resume!(task) }.to have_enqueued_job(Novels::WritingJob).with(task.id)
       expect(task.reload.target_positions).to eq([ 2, 4 ])
     end
 
@@ -261,7 +261,7 @@ RSpec.describe "Local novel browser" do
       allow(codex).to receive(:review).and_return({})
       expect(codex).not_to receive(:write_summary)
       expect(codex).to receive(:write_content).with(number: 5, context: anything, summary: summary).once.and_return(new_content)
-      perform_enqueued_jobs(only: Novels::WritingJob) { Novels::WritingJob.resume!(task) }
+      perform_enqueued_jobs(only: Novels::WritingJob) { NovelWritingTask.resume!(task) }
 
       expect(task.reload).to be_finished
       expect(novel.chapters.find_by!(position: 5).content).to eq(new_content)
@@ -309,12 +309,32 @@ RSpec.describe "Local novel browser" do
       expect(response).to have_http_status(:see_other)
       task = Novel.find_by!(title: book_name).novel_writing_tasks.sole
       expect(task).to have_attributes(chapter_count: 5, start_position: 4, status: "pending", prompt: "保持悬念")
+      expect(Novels::WritingJob).to have_been_enqueued.with(task.id)
       follow_redirect!
       expect(response.body).to include("等待执行")
 
       submit_writing(count: 1)
       expect(response).to have_http_status(:unprocessable_content)
       expect(task.novel.novel_writing_tasks.count).to eq(1)
+    end
+
+    it "keeps the created task and its targets when enqueueing fails" do
+      expect(Novels::WritingJob).to receive(:perform_later).ordered do |task_id|
+        expect(novel.novel_writing_tasks.find(task_id)).to be_pending
+        false
+      end
+
+      submit_writing(count: 1)
+      expect(response).to have_http_status(:unprocessable_content)
+      task = novel.novel_writing_tasks.sole
+      expect(task).to be_failed
+      expect(task.target_positions).to eq([ 4 ])
+      expect(task.audit_logs.order(:id).pluck(:event)).to eq(%w[queued enqueue_failed])
+
+      expect(Novels::WritingJob).to receive(:perform_later).with(task.id).ordered.and_call_original
+      expect { NovelWritingTask.resume!(task) }.to have_enqueued_job(Novels::WritingJob).with(task.id)
+      expect(task.reload).to be_pending
+      expect(task.target_positions).to eq([ 4 ])
     end
 
     it "changes only the targeted paragraph and limits the overall follow-up to neighboring chapters" do
@@ -405,7 +425,7 @@ RSpec.describe "Local novel browser" do
       expect(task).to be_failed
       expect(task.novel.chapters.where(position: 4..)).to be_empty
 
-      perform_enqueued_jobs(only: Novels::WritingJob) { Novels::WritingJob.resume!(task) }
+      perform_enqueued_jobs(only: Novels::WritingJob) { NovelWritingTask.resume!(task) }
       expect(task.reload).to be_finished
       expect(task.novel.chapters.where(position: 4..).sole).to have_attributes(
         summary: a_string_including("他走向井边。"), content: "第四章　井口\n\n他走向井边。")

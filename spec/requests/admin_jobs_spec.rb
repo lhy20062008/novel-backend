@@ -22,7 +22,7 @@ RSpec.describe "Admin jobs" do
     expect(rows.map { |row| row.at_css("th").text }).to match_array(app_jobs)
     expect(rows).to all(satisfy { |row| row.css("td").size == 2 && row.css("td").all? { |cell| cell.text.present? } })
     writing_job = rows.find { |row| row.at_css("th").text == "Novels::WritingJob" }
-    expect(writing_job.css("td").first.text).to include("NovelWritingTask", "book_name", "默认 5 章", "最多 10 章", "prompt")
+    expect(writing_job.css("td").first.text.strip).to eq("task_id（必填），已创建的 NovelWritingTask 记录的数据库 ID。")
   end
 
   it "uses the existing local-only admin routes" do

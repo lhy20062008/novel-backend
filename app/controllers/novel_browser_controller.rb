@@ -67,7 +67,7 @@ class NovelBrowserController < ActionController::Base
 
   def create_writing_task
     count = params[:count].presence || NovelWritingTask::DEFAULT_CHAPTERS
-    task = Novels::WritingJob.start!(book_name: @book.name, count: Integer(count.to_s, 10, exception: false),
+    task = NovelWritingTask.start!(book_name: @book.name, count: Integer(count.to_s, 10, exception: false),
       prompt: params[:writing_prompt].to_s.strip)
     redirect_to novel_browser_writing_task_path(@book.name, task), status: :see_other
   rescue Novels::LocalCodex::Error => error
@@ -98,7 +98,7 @@ class NovelBrowserController < ActionController::Base
     task = writing_tasks.find_by(id: params[:id])
     return head :not_found unless task
 
-    Novels::WritingJob.resume!(task)
+    NovelWritingTask.resume!(task)
     redirect_to novel_browser_writing_task_path(params[:book], task), status: :see_other
   rescue Novels::LocalCodex::Error => error
     render plain: error.message, status: :unprocessable_content
