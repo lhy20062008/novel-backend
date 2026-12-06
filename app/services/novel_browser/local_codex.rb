@@ -7,6 +7,7 @@ module NovelBrowser
   class LocalCodex
     class Error < StandardError; end
     class InvalidOutput < Error; end
+    class InvalidReview < Error; end
 
     def rewrite(instruction:, context:, text:, version: "summary")
       label = version == "content" ? "正文" : "摘要"
@@ -66,7 +67,7 @@ module NovelBrowser
           只报告两处明确叙述无法同时成立的冲突。未交代的信息、人物猜测和悬念不构成冲突。已入库摘要只供参照。
           同一章的问题合并为一条。evidence 简要写明涉及哪些章节及冲突依据，feedback 写明具体改法。
           先判断能否只澄清摘要措辞，能则 target 写 summary。仅在确定必须改变故事里发生的事时才写 both。
-          JSON 示例：{"issues":[{"position":1,"target":"both","evidence":"涉及的章号及简短依据","feedback":"可执行修法"}]}。
+          position 必须是本次允许的整数章号。JSON 示例：{"issues":[{"position":#{positions.first},"target":"both","evidence":"涉及的章号及简短依据","feedback":"可执行修法"}]}。
         TEXT
       else
         '每个问题给出章号和可执行的修改意见，同一章的意见合并。JSON 示例：{"issues":[{"position":1,"feedback":"具体冲突及修法"}]}。'
@@ -80,12 +81,7 @@ module NovelBrowser
 
         #{material}
       TEXT
-      output = generate(prompt, label: "审核结果", timeout: 120)
-      result = JSON.parse(output)
-      issues = result["issues"] if result.is_a?(Hash)
-      unless issues.is_a?(Array) && issues.all? { |issue| valid_review_issue?(issue, positions, summary_only: summary_only) }
-        raise Error, "本机审核返回了无效的结论。"
-      end
+      issues = review_issues(prompt, positions, summary_only: summary_only)
 
       issues.group_by { |issue| issue.fetch("position") }.transform_values do |entries|
         if summary_only
@@ -94,8 +90,6 @@ module NovelBrowser
           entries.map { |issue| issue.fetch("feedback") }.uniq.join("\n").slice(0, 2_000)
         end
       end
-    rescue JSON::ParserError
-      raise Error, "本机审核返回了无效的 JSON。"
     end
 
     def rewrite_paragraph(instruction:, context:, text:)
@@ -138,12 +132,51 @@ module NovelBrowser
 
     private
 
-    def valid_review_issue?(issue, positions, summary_only:)
-      valid = issue.is_a?(Hash) && positions.include?(issue["position"]) &&
-        issue["feedback"].is_a?(String) && issue["feedback"].present?
-      return valid unless valid && summary_only
+    def review_issues(prompt, positions, summary_only:)
+      parse_review(generate(prompt, label: "审核结果", timeout: 120), positions, summary_only: summary_only)
+    rescue InvalidReview, InvalidOutput => error
+      raise unless summary_only
 
-      %w[summary both].include?(issue["target"]) && issue["evidence"].is_a?(String) && issue["evidence"].present?
+      correction = "\n\n上一次整体审核的返回格式有误。#{error.message}请对照相同的摘要重新审核，只返回完整的 JSON 对象。"
+      parse_review(generate(prompt + correction, label: "审核结果", timeout: 120), positions, summary_only: true)
+    end
+
+    def parse_review(output, positions, summary_only:)
+      result = JSON.parse(output)
+      unless result.is_a?(Hash) && result["issues"].is_a?(Array)
+        raise InvalidReview, "本机审核结果必须是包含 issues 数组的 JSON 对象。"
+      end
+
+      result.fetch("issues").map.with_index(1) do |issue, index|
+        raise InvalidReview, "第 #{index} 条审核意见必须是 JSON 对象。" unless issue.is_a?(Hash)
+
+        if summary_only
+          position = issue["position"]
+          if position.is_a?(String) && position.strip.match?(/\A[0-9]{1,4}\z/)
+            issue["position"] = Integer(position.strip, 10)
+          end
+          issue["target"] = issue["target"].strip if issue["target"].is_a?(String)
+        end
+
+        position = issue["position"]
+        unless position.is_a?(Integer) && positions.include?(position)
+          raise InvalidReview, "第 #{index} 条审核意见的 position 必须是本次允许的整数章号。"
+        end
+
+        required_text = summary_only ? %w[feedback evidence] : %w[feedback]
+        required_text.each do |field|
+          unless issue[field].is_a?(String) && issue[field].present?
+            raise InvalidReview, "第 #{index} 条审核意见的 #{field} 必须是非空文本。"
+          end
+        end
+        if summary_only && !%w[summary both].include?(issue["target"])
+          raise InvalidReview, "第 #{index} 条审核意见的 target 必须是 summary 或 both。"
+        end
+
+        issue
+      end
+    rescue JSON::ParserError
+      raise InvalidReview, "本机审核返回了无效的 JSON。"
     end
 
     def generate(prompt, label:, timeout:)
