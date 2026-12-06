@@ -107,17 +107,6 @@ module NovelBrowser
       book_at(directory) if directory
     end
 
-    def read_batch_summaries(book_name, numbers)
-      drafts = book_directory(book_name)&.join("drafts")
-      return {} unless safe_path?(drafts, :directory?)
-
-      numbers.each_with_object({}) do |number, summaries|
-        next unless /\A(?!0000)[0-9]{4}\z/.match?(number)
-
-        summaries[number] = read_manuscript(drafts.join("#{number}_summary.txt"))&.text
-      end
-    end
-
     def read(path)
       open_text(path, &:read)&.scrub
     end
@@ -243,26 +232,6 @@ module NovelBrowser
       end
 
       create_draft(path, text, summary.updated)
-    rescue Errno::EEXIST
-      :conflict
-    rescue SystemCallError, IOError
-      :write_failed
-    end
-
-    def save_generated_summary(book, number:, text:, reference_time:)
-      return :conflict unless /\A(?!0000)[0-9]{4}\z/.match?(number) && safe_path?(book.directory, :directory?)
-
-      drafts = book.directory.join("drafts")
-      FileUtils.mkdir_p(drafts)
-      return :conflict unless safe_path?(drafts, :directory?)
-
-      occupied = drafts.children.any? do |path|
-        chapter_number = CHAPTER_FILE.match(path.basename.to_s)&.[](1)
-        chapter_number && chapter_number >= number
-      end
-      return :conflict if occupied
-
-      create_draft(drafts.join("#{number}_summary.txt"), text, reference_time)
     rescue Errno::EEXIST
       :conflict
     rescue SystemCallError, IOError

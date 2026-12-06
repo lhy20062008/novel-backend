@@ -28,8 +28,6 @@ Rails.application.routes.draw do
       get "books/:book/writing-tasks/:id", action: :writing_task, as: :novel_browser_writing_task
       get "books/:book/writing-tasks/:id/audit-logs", action: :writing_audit_logs, as: :novel_browser_writing_audit_logs
       post "books/:book/writing-tasks/:id/resume", action: :resume_writing_task, as: :resume_novel_browser_writing_task
-      post "books/:book/summary-batches", action: :create_summary_batch, as: :novel_browser_summary_batches
-      get "books/:book/summary-batches/:batch", action: :summary_batch, as: :novel_browser_summary_batch
       get "books/:book/chapters/:number", action: :chapter, as: :novel_browser_chapter
       get "books/:book/imported-chapters/:position", action: :imported_chapter,
         as: :novel_browser_imported_chapter, constraints: { position: /[1-9][0-9]*/ }

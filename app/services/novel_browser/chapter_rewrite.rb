@@ -1,7 +1,7 @@
 require "set"
 
 module NovelBrowser
-  class ImportedRewrite
+  class ChapterRewrite
     HIGH_OVERLAP = 0.6
     DEFAULT_INSTRUCTION = "保留章名、既定情节、人物视角和设定。优先解决本章最影响阅读的不足，删掉无实质推进的重复段落，" \
       "让关键行动推动情节，用具体选择和对白体现人物动机。保留合理悬念和有效段落。"
@@ -54,7 +54,7 @@ module NovelBrowser
     def regenerate_content(instruction, local)
       summary = @chapter.summary.presence || @library.read_manuscript(local&.files&.[]("summary"))&.text.presence
       summary ||= "第#{@chapter.position}章　#{@chapter.title}\n\n本章暂无摘要，请结合大纲和相邻章安排本章事件。"
-      context = [ story_context, "当前章名：#{@chapter.title}。前章摘要用于接续，后章摘要用于确定本章止点。" \
+      context = [ rewrite_context, "当前章名：#{@chapter.title}。前章摘要用于接续，后章摘要用于确定本章止点。" \
         "从本章摘要的关键行动或选择写出新场景，避免重述相邻章已发生的事，也不要提前写到后章的情节。",
         ("作者补充\n#{instruction}" if instruction.present?) ].compact.join("\n\n")
       references = @chapter.novel.chapters.where(position: ..(@chapter.position + 1))
@@ -76,11 +76,11 @@ module NovelBrowser
     end
 
     def rewrite_content(instruction, original, baseline)
-      context = [ story_context, "原摘要\n#{@chapter.summary}" ]
+      context = "#{rewrite_context}\n\n原摘要\n#{@chapter.summary}"
       diagnosed_issues = nil
       if instruction.nil?
         passages = ManuscriptPassages.new(@chapter.content)
-        plan = @codex.diagnose_rewrite(number: @chapter.position, content: @chapter.content, context: context.join("\n\n"),
+        plan = @codex.diagnose_rewrite(number: @chapter.position, content: @chapter.content, context: context,
           passages: passages.paragraphs)
         raise LocalCodex::Error, "未诊断出有明确原文依据的问题，已保留原稿。" if plan.fetch("scope") == "none"
 
@@ -91,14 +91,14 @@ module NovelBrowser
         instruction = "#{DEFAULT_INSTRUCTION}\n只处理以下已定位的问题。\n#{diagnosed_issues}"
         if plan.fetch("scope") == "passages"
           numbers = plan.fetch("issues").map { |issue| issue.fetch("paragraph") }.uniq
-          content = rewrite_selected_passages(passages, numbers, instruction, context.join("\n\n"), original, baseline)
+          content = rewrite_selected_passages(passages, numbers, instruction, context, original, baseline)
           return [ content, diagnosed_issues ]
         end
       end
 
       correction = nil
       2.times do
-        prose = @codex.rewrite(version: "content", text: @chapter.content, context: context.join("\n\n"),
+        prose = @codex.rewrite(version: "content", text: @chapter.content, context: context,
           instruction: [ instruction, correction ].compact.join("\n"))
         content = normalize(prose, "正文")
         correction = rewrite_problem(content, original, baseline)
@@ -172,16 +172,31 @@ module NovelBrowser
           text = @library.read(path)&.slice(0, 2_000)
           "#{Library::DOCUMENTS.fetch(key).last}\n#{text}" if text.present?
         end
-        nearby = @chapter.novel.chapters.where(position: [ @chapter.position - 1, @chapter.position + 1 ]).order(:position)
-        summaries = nearby.pluck(:position, :summary).filter_map do |position, summary|
-          "第 #{position} 章摘要\n#{summary.first(600)}" if summary.present?
+        summaries = earlier_chapters.order(position: :desc).limit(5).pluck(:position, :summary).reverse.map do |position, summary|
+          "第 #{position} 章摘要\n#{summary.presence&.first(600) || '暂无摘要'}"
+        end
+        following_position = @chapter.position + 1
+        following_summary = @chapter.novel.chapters.where(position: following_position).pick(:summary)
+        if following_summary.present?
+          summaries << "后一章（仅供衔接）\n第 #{following_position} 章摘要\n#{following_summary.first(600)}"
         end
         (documents + summaries).join("\n\n")
       end
     end
 
+    def rewrite_context
+      result = @chapter.score_result.presence
+      return story_context unless result
+
+      "#{story_context}\n\n旧稿评分明细\n#{result}\n结合原文核实低分维度和重复线索。按作者意见和故事事实决定改法。"
+    end
+
+    def earlier_chapters
+      @chapter.novel.chapters.where(position: ...@chapter.position)
+    end
+
     def strongest_overlap(text)
-      earlier = @chapter.novel.chapters.where("position < ?", @chapter.position).where.not(content: nil).order(:position).pluck(:position, :content)
+      earlier = earlier_chapters.where.not(content: nil).order(:position).pluck(:position, :content)
       ManuscriptOverlap.strongest(text, earlier)
     end
 

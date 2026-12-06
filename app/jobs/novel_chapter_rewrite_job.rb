@@ -1,4 +1,4 @@
-class NovelImportedRewriteJob < ApplicationJob
+class NovelChapterRewriteJob < ApplicationJob
   queue_as :default
 
   def perform(id)
@@ -16,7 +16,7 @@ class NovelImportedRewriteJob < ApplicationJob
     raise NovelBrowser::LocalCodex::Error, "找不到小说目录或已入库章节。" unless book && chapter
 
     task = repository.save(task.merge("status" => "running"))
-    rewrite = NovelBrowser::ImportedRewrite.new(library: library, book: book, chapter: chapter)
+    rewrite = NovelBrowser::ChapterRewrite.new(library: library, book: book, chapter: chapter)
     rewrite.rewrite!(task.fetch("instruction"), revision: task.fetch("revision"))
     repository.save(task.except("instruction", "revision").merge("status" => "saved"))
   rescue NovelBrowser::LocalCodex::Error, NovelBrowser::Library::SyncError, ActiveRecord::RecordInvalid => error

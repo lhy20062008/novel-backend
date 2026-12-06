@@ -43,11 +43,11 @@ module NovelBrowser
       task
     end
 
-    def with_summary_batch_lock(book)
+    def with_writing_lock(book)
       FileUtils.mkdir_p(@directory, mode: 0o700)
       key = Digest::SHA256.hexdigest(book)
-      File.open(@directory.join("summary-batch-#{key}.lock"), File::CREAT | File::WRONLY, 0o600) do |file|
-        raise IOError, "Unable to lock summary batch" unless file.flock(File::LOCK_EX)
+      File.open(@directory.join("writing-#{key}.lock"), File::CREAT | File::WRONLY, 0o600) do |file|
+        raise IOError, "Unable to lock novel writing" unless file.flock(File::LOCK_EX)
         yield
       end
     end

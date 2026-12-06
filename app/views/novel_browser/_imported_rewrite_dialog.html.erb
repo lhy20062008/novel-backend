@@ -1,5 +1,5 @@
 <% dialog_id = "imported-rewrite-#{chapter.position}" %>
-<button type="button" class="summary-batch-trigger imported-rewrite-trigger" data-open-dialog="<%= dialog_id %>"
+<button type="button" class="novel-dialog-trigger imported-rewrite-trigger" data-open-dialog="<%= dialog_id %>"
   aria-haspopup="dialog" aria-controls="<%= dialog_id %>" aria-label="重写第 <%= chapter.position %> 章">重写</button>
 <dialog id="<%= dialog_id %>" class="panel novel-dialog" aria-labelledby="<%= dialog_id %>-title">
   <h2 id="<%= dialog_id %>-title">重写第 <%= chapter.position %> 章</h2>

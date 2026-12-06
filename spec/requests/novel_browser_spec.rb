@@ -46,6 +46,17 @@ RSpec.describe "Local novel browser" do
       { "target" => target, "feedback" => feedback, "evidence" => "具体冲突原文" }
     end
 
+    it "keeps automatic writing available with the standalone summary batch feature removed" do
+      get book_path
+      page = Nokogiri::HTML(response.body)
+      expect(page.css(".document-links button").map(&:text)).to eq([ "自动写作" ])
+
+      routes = Rails.application.routes
+      path = "#{book_path}/summary-batches"
+      expect { routes.recognize_path(path, method: :post) }.to raise_error(ActionController::RoutingError)
+      expect { routes.recognize_path("#{path}/old-task", method: :get) }.to raise_error(ActionController::RoutingError)
+    end
+
     it "links to a per-novel writing log and opens existing task details from newest to oldest" do
       log_path = novel_browser_writing_log_path(book_name)
       get book_path
@@ -519,7 +530,10 @@ RSpec.describe "Local novel browser" do
     def expect_imported_rewrite(position, instruction: "把离开改为守夜。")
       allow(NovelBrowser::LocalCodex).to receive(:new).and_return(rewrite_codex)
       expect(rewrite_codex).to receive(:rewrite).with(version: "content", context: a_string_including("私人设定"),
-        text: anything, instruction: instruction).and_return("第#{position}章　模型改了标题\n\n他留在井边守夜。\n\n**Final note**: Changed the ending.")
+        text: anything, instruction: instruction) do |context:, **|
+        yield(context) if block_given?
+        "第#{position}章　模型改了标题\n\n他留在井边守夜。\n\n**Final note**: Changed the ending."
+      end
       expect(rewrite_codex).to receive(:summarize_content).with(number: position, content: a_string_including("他留在井边守夜。"),
         context: anything, instruction: anything).and_return("井口\n\n他决定守夜。")
       expect(rewrite_codex).to receive(:review).with(stage: "改稿一致性复核", positions: [ position ],
@@ -527,16 +541,24 @@ RSpec.describe "Local novel browser" do
     end
 
     it "writes both versions into the database and local drafts without starting a new score" do
-      chapter = novel.chapters.create!(position: 1, title: "井口", content: "他离开了。", summary: "离开井口。", score: 6.2,
-        score_result: '{"final_score":6.2}')
-      expect_imported_rewrite(1)
+      [ 1, 3, 4, 6, 7, 9, 11, 12 ].each do |position|
+        novel.chapters.create!(position: position, title: "前情", summary: ("第#{position}章发生的事" unless position == 6))
+      end
+      score_result = '{"dimensions":{"plot":5},"final_score":6.2}'
+      chapter = novel.chapters.create!(position: 10, title: "井口", content: "他离开了。", summary: "离开井口。", score: 6.2,
+        score_result: score_result)
+      expect_imported_rewrite(10) do |context|
+        expect(context.scan(/第 (\d+) 章摘要/).flatten).to eq(%w[3 4 6 7 9 11])
+        expect(context).to include("第 6 章摘要\n暂无摘要", "后一章（仅供衔接）\n第 11 章摘要", "旧稿评分明细\n#{score_result}")
+        expect(context).not_to include("第1章发生的事", "第12章发生的事")
+      end
       expect(rewrite_codex).not_to receive(:score_chapter)
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1) }
+      perform_enqueued_jobs(only: NovelChapterRewriteJob) { submit_imported_rewrite(10) }
       expect(response).to have_http_status(:see_other)
-      expect(chapter.reload).to have_attributes(content: "第1章　井口\n\n他留在井边守夜。", summary: "第1章　井口\n\n他决定守夜。", score: nil, score_result: nil)
-      expect(@drafts.join("0001.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.content)
-      expect(@drafts.join("0001_summary.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.summary)
+      expect(chapter.reload).to have_attributes(content: "第10章　井口\n\n他留在井边守夜。", summary: "第10章　井口\n\n他决定守夜。", score: nil, score_result: nil)
+      expect(@drafts.join("0010.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.content)
+      expect(@drafts.join("0010_summary.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.summary)
       follow_redirect!
       expect(response.body).to include("重写完成，摘要和正文已写入。")
       expect(response.body).not_to include("新评分", "重新评分")
@@ -565,12 +587,14 @@ RSpec.describe "Local novel browser" do
       novel.chapters.create!(position: 25, title: "风起", content: "第二十五章　风起\n\n#{repeat}", summary: "他在井边守夜。")
       novel.chapters.create!(position: 27, title: "等车", content: "第二十七章　等车\n\n#{next_body}", summary: "他去沙丘等车。")
       summary = "第26章　风停\n\n他请木匠封井。"
-      chapter = novel.chapters.create!(position: 26, title: "风停", content: "第二十六章　风停\n\n#{repeat}", summary: summary, score: 3)
+      score_result = '{"overlap":{"chapter_position":25,"ratio":1.0},"final_score":3.0}'
+      chapter = novel.chapters.create!(position: 26, title: "风停", content: "第二十六章　风停\n\n#{repeat}", summary: summary, score: 3,
+        score_result: score_result)
       allow(NovelBrowser::LocalCodex).to receive(:new).and_return(rewrite_codex)
       expect(rewrite_codex).not_to receive(:rewrite)
       expect(rewrite_codex).to receive(:write_content).with(number: 26, context: anything, summary: summary, format_feedback: nil)
         .ordered do |context:, **|
-          expect(context).to include("他在井边守夜。", "他去沙丘等车。", "保留木匠出场")
+          expect(context).to include("他在井边守夜。", "他去沙丘等车。", "保留木匠出场", "旧稿评分明细\n#{score_result}")
           expect(context).not_to include(repeat, next_body)
           "第二十六章　风停\n\n#{next_body}"
         end
@@ -581,20 +605,23 @@ RSpec.describe "Local novel browser" do
         material: a_string_including("他在井边守夜。", "他请木匠封井。", "他去沙丘等车。")).once.and_return({})
       expect(rewrite_codex).not_to receive(:score_chapter)
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(26, instruction: "保留木匠出场") }
+      perform_enqueued_jobs(only: NovelChapterRewriteJob) { submit_imported_rewrite(26, instruction: "保留木匠出场") }
 
       expect(chapter.reload).to have_attributes(content: "第26章　风停\n\n天亮之后，他找来木匠封住井口。", score: nil)
     end
 
     it "diagnoses a nonduplicate chapter with no instructions and revises only the flagged passage" do
       body = "第一章　井口\r\n他在井边守夜。\r\n\r\n天亮了。"
-      chapter = novel.chapters.create!(position: 1, title: "井口", content: body, summary: "他守夜。", score: 6.2)
+      score_result = '{"dimensions":{"character":5},"final_score":6.2}'
+      chapter = novel.chapters.create!(position: 1, title: "井口", content: body, summary: "他守夜。", score: 6.2,
+        score_result: score_result)
       allow(NovelBrowser::LocalCodex).to receive(:new).and_return(rewrite_codex)
       plan = { "scope" => "passages", "issues" => [ { "paragraph" => 2, "evidence" => "守夜缺少动机", "feedback" => "交代守夜是为了等人" } ] }
-      expect(rewrite_codex).to receive(:diagnose_rewrite).with(number: 1, content: body, context: anything,
+      context = a_string_including("旧稿评分明细\n#{score_result}")
+      expect(rewrite_codex).to receive(:diagnose_rewrite).with(number: 1, content: body, context: context,
         passages: { 2 => "他在井边守夜。", 3 => "天亮了。" }).and_return(plan)
       expect(rewrite_codex).not_to receive(:rewrite)
-      expect(rewrite_codex).to receive(:rewrite_passages).with(context: anything, instruction: a_string_including("交代守夜是为了等人"),
+      expect(rewrite_codex).to receive(:rewrite_passages).with(context: context, instruction: a_string_including("交代守夜是为了等人"),
         passages: { 2 => "他在井边守夜。" }).and_return([ { "number" => 2, "original" => "他在井边守夜。", "text" => "他守在井边，等同伴回来。" } ])
       revised = body.sub("他在井边守夜。", "他守在井边，等同伴回来。")
       expect(rewrite_codex).to receive(:summarize_content).with(number: 1, content: revised, context: anything, instruction: anything)
@@ -603,14 +630,16 @@ RSpec.describe "Local novel browser" do
         material: a_string_including("守夜缺少动机", body, revised)).and_return({})
       expect(rewrite_codex).not_to receive(:score_chapter)
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1, instruction: "") }
+      perform_enqueued_jobs(only: NovelChapterRewriteJob) { submit_imported_rewrite(1, instruction: "") }
 
       expect(chapter.reload).to have_attributes(content: revised, summary: "第1章　井口\n\n他在井边等同伴。", score: nil)
     end
 
     it "keeps the original when the reader review finds that a diagnosed issue still exists" do
       body = "第一章　井口\n\n他在井边等了一夜。"
-      chapter = novel.chapters.create!(position: 1, title: "井口", content: body, summary: "他等了一夜。", score: 6.2)
+      score_result = '{"final_score":6.2}'
+      chapter = novel.chapters.create!(position: 1, title: "井口", content: body, summary: "他等了一夜。", score: 6.2,
+        score_result: score_result)
       allow(NovelBrowser::LocalCodex).to receive(:new).and_return(rewrite_codex)
       expect(rewrite_codex).to receive(:diagnose_rewrite).and_return({ "scope" => "chapter",
         "issues" => [ { "evidence" => "整章缺少行动", "feedback" => "让角色做出决定" } ] })
@@ -621,9 +650,9 @@ RSpec.describe "Local novel browser" do
         .and_return({ 1 => "仍未做出决定。" })
       expect(rewrite_codex).not_to receive(:score_chapter)
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1, instruction: "") }
+      perform_enqueued_jobs(only: NovelChapterRewriteJob) { submit_imported_rewrite(1, instruction: "") }
 
-      expect(chapter.reload).to have_attributes(content: body, summary: "他等了一夜。", score: BigDecimal("6.2"))
+      expect(chapter.reload).to have_attributes(content: body, summary: "他等了一夜。", score: BigDecimal("6.2"), score_result: score_result)
       expect(@drafts.join("0001.txt")).not_to exist
       follow_redirect!
       expect(response.body).to include("改稿复核未通过", "仍未做出决定")
@@ -634,11 +663,14 @@ RSpec.describe "Local novel browser" do
       chapter = novel.chapters.create!(position: 1, title: "井口", content: body, summary: "他等了一夜。", score: 6.2)
       original_file = @drafts.join("0001_summary.txt").read
       allow(NovelBrowser::LocalCodex).to receive(:new).and_return(rewrite_codex)
-      expect(rewrite_codex).to receive(:rewrite).twice.and_return(body)
+      expect(rewrite_codex).to receive(:rewrite).twice do |context:, **|
+        expect(context).not_to include("旧稿评分明细")
+        body
+      end
       expect(rewrite_codex).not_to receive(:summarize_content)
       expect(rewrite_codex).not_to receive(:score_chapter)
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(1) }
+      perform_enqueued_jobs(only: NovelChapterRewriteJob) { submit_imported_rewrite(1) }
 
       expect(chapter.reload).to have_attributes(content: body, summary: "他等了一夜。", score: BigDecimal("6.2"))
       expect(@drafts.join("0001_summary.txt").read).to eq(original_file)
@@ -658,7 +690,7 @@ RSpec.describe "Local novel browser" do
       expect(rewrite_codex).to receive(:review).and_return({})
       expect(rewrite_codex).not_to receive(:score_chapter)
 
-      perform_enqueued_jobs(only: NovelImportedRewriteJob) { submit_imported_rewrite(3) }
+      perform_enqueued_jobs(only: NovelChapterRewriteJob) { submit_imported_rewrite(3) }
       expect(chapter.reload).to have_attributes(content: "详细正文", summary: nil, score: BigDecimal("6.2"))
       expect(@drafts.join("0003.txt").read).to eq("详细正文")
       expect(@drafts.join("0003_summary.txt").read).to eq("作者在生成期间新写的摘要")
@@ -1132,133 +1164,6 @@ RSpec.describe "Local novel browser" do
       follow_redirect!
       expect(response.body).to include("正文已写入")
       expect(content.read).to eq("作者先写入的正文。")
-    end
-  end
-
-  describe "summary batches" do
-    include ActiveJob::TestHelper
-
-    let(:batch_path) { novel_browser_summary_batches_path(book_name) }
-    let(:codex) { instance_double(NovelBrowser::LocalCodex) }
-
-    before do
-      @drafts.dirname.join("outine.md").write("# 第一卷\n继续探索井下。")
-      allow(NovelBrowser::LocalCodex).to receive(:new).and_return(codex)
-    end
-
-    def batch_fields(path = book_path)
-      get path
-      form = Nokogiri::HTML(response.body).at_css("dialog form")
-      form.css("input[type=hidden][name]").to_h { |input| [ input["name"], input["value"] ] }
-    end
-
-    it "offers a dialog beside the outline and rejects requests above 20 chapters" do
-      fields = batch_fields
-      page = Nokogiri::HTML(response.body)
-      expect(page.at_css('.document-links a + button[aria-haspopup="dialog"]').text).to eq("生成摘要")
-      expect(page.at_css("#summary-batch-title").text).to eq("生成摘要")
-      expect(page.at_css('dialog input[name="count"]')["max"]).to eq("20")
-      expect(page.at_css('dialog input[name="count"]')["value"]).to eq("10")
-      expect(page.at_css('dialog textarea[name="summary_batch_prompt"]')).to be_present
-
-      expect do
-        post batch_path, params: fields.merge(count: "21", summary_batch_prompt: "生成所有章节")
-      end.not_to have_enqueued_job(NovelSummaryBatchJob)
-      expect(response).to have_http_status(:unprocessable_content)
-    end
-
-    it "uses the latest twenty summaries and rolls the new draft into the next chapter's references" do
-      1.upto(22) do |number|
-        @drafts.join(format("%04d_summary.txt", number)).write("第#{number}章　线索\n\n线索 #{number}。")
-      end
-      @drafts.join("0023.txt").write("只有正文的章节。")
-      fields = batch_fields
-      expect(fields.fetch("start_number")).to eq("24")
-      expect(codex).to receive(:write_summary).with(number: "0024", references: anything,
-        context: a_string_including("继续探索井下。", "# 私人设定"), instruction: "延续井下线索").ordered do |references:, **|
-        expect(references.scan(/^\[(\d{4})\]$/).flatten).to eq((3..22).map { |number| format("%04d", number) })
-        "井下的光\n\n他终于看见井底的光。"
-      end
-      expect(codex).to receive(:write_summary).with(number: "0025", references: anything,
-        context: anything, instruction: "延续井下线索").ordered do |references:, **|
-        expect(references.scan(/^\[(\d{4})\]$/).flatten).to eq((4..22).map { |number| format("%04d", number) } + [ "0024" ])
-        expect(references).to include("他终于看见井底的光。")
-        "第25章　追光\n\n他循着微光走去。"
-      end
-
-      perform_enqueued_jobs(only: NovelSummaryBatchJob) do
-        post batch_path, params: fields.merge(count: "2", summary_batch_prompt: "延续井下线索")
-      end
-      expect(response).to have_http_status(:see_other)
-      follow_redirect!
-      expect(response.body).to include("已生成 2 / 2 章", novel_browser_chapter_path(book_name, "0025"))
-      page = Nokogiri::HTML(response.body)
-      chapter = page.at_css("#summary-batch-chapter-0025")
-      expect(chapter["open"]).to be_nil
-      expect(chapter.at_css("summary").text).to eq("第 25 章摘要")
-      expect(chapter.at_css("summary a")).to be_nil
-      expect(chapter.at_css("a[target='_blank'][rel='noopener']")['href']).to eq(novel_browser_chapter_path(book_name, "0025"))
-      expect(chapter.at_css(".manuscript").text).to eq("第25章　追光\n\n他循着微光走去。\n")
-      expect(@drafts.join("0024_summary.txt").read).to match(/\Astatus: draft\nupdated: .+\n\n第24章　井下的光\n\n/)
-      expect(@drafts.join("0025_summary.txt").read).to include("第25章　追光\n\n他循着微光走去。")
-      expect(@drafts.join("0024.txt")).not_to exist
-    end
-
-    it "keeps completed drafts when generation fails and refuses a submission with an old chapter number" do
-      fields = batch_fields
-      allow(codex).to receive(:write_summary).with(number: "0004", references: anything, context: anything,
-        instruction: "").and_return("灯火\n\n旧灯终于亮了。")
-      allow(codex).to receive(:write_summary).with(number: "0005", references: anything, context: anything,
-        instruction: "").and_raise(NovelBrowser::LocalCodex::Error, "本地 Codex 生成超时。")
-
-      perform_enqueued_jobs(only: NovelSummaryBatchJob) { post batch_path, params: fields.merge(count: "2") }
-      follow_redirect!
-      expect(response.body).to include("本地 Codex 生成超时。", "已生成 1 / 2 章")
-      expect(@drafts.join("0004_summary.txt").read).to include("旧灯终于亮了。")
-      expect(@drafts.join("0005_summary.txt")).not_to exist
-
-      post batch_path, params: fields.merge(count: "1")
-      expect(response).to have_http_status(:conflict)
-    end
-
-    it "starts after database-only chapters in the same novel" do
-      author = Author.create!(name: "测试作者")
-      novel = Novel.create!(title: book_name, author: author)
-      imported = novel.chapters.create!(position: 5, title: "只有入库版本的第五章", summary: "原入库摘要。")
-      Novel.create!(title: "其他小说", author: author).chapters.create!(position: 50, title: "其他小说的第五十章")
-      fields = batch_fields
-      expect(fields.fetch("start_number")).to eq("6")
-      expect(response.body).to include("从第 6 章开始")
-      expect(codex).to receive(:write_summary).with(number: "0006", references: anything, context: anything,
-        instruction: "").and_return("续章\n\n他沿井道走去。")
-
-      perform_enqueued_jobs(only: NovelSummaryBatchJob) { post batch_path, params: fields.merge(count: "1") }
-      follow_redirect!
-      expect(response.body).to include("已生成 1 / 1 章")
-      expect(@drafts.join("0006_summary.txt").read).to include("他沿井道走去。")
-      expect(@drafts.join("0005_summary.txt")).not_to exist
-      expect(imported.reload.summary).to eq("原入库摘要。")
-    end
-
-    it "rejects chapter numbers superseded before submission or while Codex is generating" do
-      novel = Novel.create!(title: book_name, author: Author.create!(name: "测试作者"))
-      fields = batch_fields
-      novel.chapters.create!(position: 5, title: "新入库的第五章")
-      post batch_path, params: fields.merge(count: "1")
-      expect(response).to have_http_status(:conflict)
-
-      fields = batch_fields
-      expect(codex).to receive(:write_summary).with(number: "0006", references: anything, context: anything,
-        instruction: "") do
-        novel.chapters.create!(position: 6, title: "生成时入库的第六章", summary: "数据库中的摘要。")
-        "生成的第六章\n\n他再次发现了井。"
-      end
-
-      perform_enqueued_jobs(only: NovelSummaryBatchJob) { post batch_path, params: fields.merge(count: "1") }
-      follow_redirect!
-      expect(response.body).to include("章节目录已变化", "已生成 0 / 1 章")
-      expect(@drafts.join("0006_summary.txt")).not_to exist
-      expect(novel.chapters.find_by!(position: 6).summary).to eq("数据库中的摘要。")
     end
   end
 

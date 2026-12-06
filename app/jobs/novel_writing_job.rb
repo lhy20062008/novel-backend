@@ -78,7 +78,7 @@ class NovelWritingJob < ApplicationJob
     task = NovelWritingTask.find_by(id: id)
     return unless task
 
-    NovelBrowser::SummaryRewrites.new.with_summary_batch_lock(task.novel.title) do
+    NovelBrowser::SummaryRewrites.new.with_writing_lock(task.novel.title) do
       task.reload
       NovelBrowser::AutomaticWriting.new(task).run if task.pending? || task.inprogress?
     end

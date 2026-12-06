@@ -7,7 +7,7 @@ class NovelBrowserController < ActionController::Base
   CHAPTERS_PER_PAGE = 20
   MANUSCRIPT_WRITES = %i[
     approve_manuscript create_manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite
-    create_content_generation create_summary_batch import_chapter create_writing_task resume_writing_task
+    create_content_generation import_chapter create_writing_task resume_writing_task
     create_imported_rewrite
   ].freeze
 
@@ -18,7 +18,7 @@ class NovelBrowserController < ActionController::Base
   before_action :prevent_caching
   before_action :require_manuscript_session, only: MANUSCRIPT_WRITES
   protect_from_forgery with: :exception, only: MANUSCRIPT_WRITES
-  before_action :load_book, except: %i[index summary_batch writing_task resume_writing_task]
+  before_action :load_book, except: %i[index writing_task resume_writing_task]
   before_action :load_chapter, only: %i[
     create_manuscript_rewrite manuscript_rewrite apply_manuscript_rewrite discard_manuscript_rewrite
     create_content_generation content_generation import_chapter
@@ -54,8 +54,6 @@ class NovelBrowserController < ActionController::Base
     else
       by_status.fetch(@status, []).slice(offset, CHAPTERS_PER_PAGE)
     end
-    @summary_batch_start = @book.next_chapter_number(database_position: positions.max)
-    @summary_batch_max = [ NovelSummaryBatchJob::MAX_CHAPTERS, 10_000 - @summary_batch_start ].min
     if @imported_available && @book.documents.key?("outline")
       @writing_positions = @book.writing_positions(positions, limit: NovelWritingTask::MAX_CHAPTERS)
     end
@@ -136,8 +134,8 @@ class NovelBrowserController < ActionController::Base
     return render plain: "重写任务需要使用本机 Redis。", status: :service_unavailable unless NovelBrowser::SummaryRewrites.local_queue?
 
     task = rewrites.create(book: @book.name, chapter: @chapter.position, chapter_id: @chapter.id,
-      kind: "imported_rewrite", instruction: instruction, revision: NovelBrowser::ImportedRewrite.revision(@chapter))
-    raise ActiveJob::EnqueueError unless NovelImportedRewriteJob.perform_later(task.fetch("id"))
+      kind: "imported_rewrite", instruction: instruction, revision: NovelBrowser::ChapterRewrite.revision(@chapter))
+    raise ActiveJob::EnqueueError unless NovelChapterRewriteJob.perform_later(task.fetch("id"))
 
     redirect_to novel_browser_imported_rewrite_path(@book.name, @chapter.position, task.fetch("id")), status: :see_other
   rescue RedisClient::Error, ActiveJob::EnqueueError
@@ -146,41 +144,6 @@ class NovelBrowserController < ActionController::Base
 
   def imported_rewrite
     @directory_page = imported_chapters.where("position > ?", @chapter.position).count / CHAPTERS_PER_PAGE + 1
-  end
-
-  def create_summary_batch
-    return head :not_found unless @book.documents.key?("outline")
-    unless NovelBrowser::SummaryRewrites.local_queue?
-      return render plain: "批量生成摘要需要使用本机 Redis。", status: :service_unavailable
-    end
-
-    count = Integer(params[:count].to_s, 10, exception: false)
-    unless count&.between?(1, NovelSummaryBatchJob::MAX_CHAPTERS)
-      return render plain: "每次只能生成 1–#{NovelSummaryBatchJob::MAX_CHAPTERS} 章摘要。", status: :unprocessable_content
-    end
-
-    database_position = imported_chapters.maximum(:position) if NovelBrowser::ChapterImport.local_database?
-    start = @book.next_chapter_number(database_position: database_position)
-    return render plain: "章节编号已变化，请刷新后重新提交。", status: :conflict unless params[:start_number].to_s == start.to_s
-    return render plain: "新章节编号不能超过 9999。", status: :unprocessable_content if start + count - 1 > 9_999
-
-    instruction = params[:summary_batch_prompt].to_s.strip
-    return render plain: "补充提示词不能超过 2,000 字。", status: :unprocessable_content if instruction.length > 2_000
-
-    task = rewrites.create(book: @book.name, chapter: start, kind: "summary_batch", count: count,
-      instruction: instruction, generated: [])
-    raise ActiveJob::EnqueueError unless NovelSummaryBatchJob.perform_later(task.fetch("id"))
-
-    redirect_to novel_browser_summary_batch_path(@book.name, task.fetch("id")), status: :see_other
-  rescue RedisClient::Error, ActiveJob::EnqueueError
-    render_enqueue_failure(task)
-  end
-
-  def summary_batch
-    @summary_batch = rewrites.find(params[:batch])
-    return head :not_found unless @summary_batch&.values_at("book", "kind") == [ params[:book], "summary_batch" ]
-
-    @generated_summaries = library.read_batch_summaries(params[:book], @summary_batch.fetch("generated"))
   end
 
   def chapter
