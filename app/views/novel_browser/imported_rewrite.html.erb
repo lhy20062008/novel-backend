@@ -3,7 +3,7 @@
 <h1>重写第 <%= @chapter.position %> 章</h1>
 
 <% status = @imported_rewrite.fetch("status") %>
-<% if %w[queued running].include?(status) %>
+<% if %w[queued running rescoring].include?(status) %>
   <% content_for :head do %>
     <meta http-equiv="refresh" content="4">
   <% end %>
@@ -14,6 +14,13 @@
     <p role="alert"><%= @imported_rewrite.fetch("error") %></p>
   <% elsif %w[saved scoring score_queued score_failed].include?(status) %>
     <p role="status">重写完成，摘要和正文已写入。</p>
+    <% if @imported_rewrite["score_error"] %>
+      <p role="alert">评分失败。<%= @imported_rewrite.fetch("score_error") %></p>
+    <% elsif @imported_rewrite["score"] %>
+      <p>新评分 <%= number_with_precision(@imported_rewrite.fetch("score"), precision: 1) %> / 10。</p>
+    <% end %>
+  <% elsif status == "rescoring" %>
+    <p role="status">摘要和正文已写入，正在评分…</p>
   <% elsif status == "running" %>
     <p role="status">正在重写正文和摘要…</p>
   <% else %>

@@ -8,7 +8,7 @@ class NovelWritingTask < ApplicationRecord
   has_many :audit_logs, class_name: "NovelWritingAuditLog", inverse_of: :novel_writing_task
 
   enum :status, %w[pending inprogress finished failed].index_with(&:itself), validate: true
-  enum :phase, %w[summary content final_review importing].index_with(&:itself), prefix: true, validate: true
+  enum :phase, %w[summary content final_review importing scoring].index_with(&:itself), prefix: true, validate: true
   scope :active, -> { where(status: %w[pending inprogress]) }
 
   validates :chapter_count, inclusion: { in: 1..MAX_CHAPTERS }, if: -> { new_record? || will_save_change_to_chapter_count? }

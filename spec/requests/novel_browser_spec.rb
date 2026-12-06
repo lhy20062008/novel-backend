@@ -40,6 +40,7 @@ RSpec.describe "Local novel browser" do
       [ 1, 3 ].each { |position| novel.chapters.create!(position: position, title: "已入库的第 #{position} 章") }
       allow(Novels::LocalCodex).to receive(:new).and_return(codex)
       allow(codex).to receive(:rewrite_passages).and_return([])
+      allow(codex).to receive(:score_chapter).and_return({ "plot" => 8, "character" => 8, "prose" => 8 })
     end
 
     def review_issue(target, feedback)
@@ -153,6 +154,15 @@ RSpec.describe "Local novel browser" do
         expect(material).not_to include("第三章原文。", "远处瓦片落地。")
         {}
       end
+      expect(codex).to receive(:score_chapter).with(number: 2, content: anything, context: anything).ordered do
+        expect(novel.chapters.exists?(position: 4)).to be(true)
+        expect(@drafts.join("0004.txt").read).to start_with("status: approved")
+        { "plot" => 8, "character" => 8, "prose" => 8 }
+      end
+      expect(codex).to receive(:score_chapter).with(number: 4, content: anything, context: anything).ordered do
+        expect(novel.chapters.find_by!(position: 2).score).to eq(8.0)
+        { "plot" => 9, "character" => 8, "prose" => 8 }
+      end
 
       perform_enqueued_jobs(only: Novels::WritingJob) { submit_writing(count: 2) }
       task = novel.novel_writing_tasks.sole
@@ -164,7 +174,11 @@ RSpec.describe "Local novel browser" do
       expect(@drafts.join("0004.txt").read).to start_with("status: approved\nupdated: ")
       expect(@drafts.join("0004_summary.txt").read).to start_with("status: approved\nupdated: ")
         .and end_with(novel.chapters.find_by!(position: 4).summary)
-      expect(novel.chapters.find_by!(position: 3).content).to eq("第三章原文。")
+      expect(novel.chapters.find_by!(position: 3)).to have_attributes(content: "第三章原文。", score: nil, score_result: nil)
+      scored = novel.chapters.find_by!(position: 4)
+      expect(scored.score).to eq(8.4)
+      expect(JSON.parse(scored.score_result)).to include("final_score" => 8.4)
+      expect(task.audit_logs.where(event: "chapter_scored").order(:id).pluck(:position)).to eq([ 2, 4 ])
     end
 
     it "keeps the previous summary when an overall review returns prose and creates both approved files" do
@@ -482,6 +496,35 @@ RSpec.describe "Local novel browser" do
       expect(task.audit_logs.where(event: "imported")).to be_empty
       expect(task.audit_logs.where(event: "failed")).to exist
     end
+
+    it "resumes unfinished scoring, keeps imported chapters on a scoring failure and scores the following chapter" do
+      already_scored = novel.chapters.create!(position: 4, title: "已评分", content: "沈砚坐在井边。", score: 8.2)
+      failing = novel.chapters.create!(position: 5, title: "待评分", content: "月光照进了窗子。")
+      next_chapter = novel.chapters.create!(position: 6, title: "下一章", content: "青鸟从屋檐掠过。")
+      task = novel.novel_writing_tasks.create!(chapter_count: 3, start_position: 4, phase: :scoring, status: :failed, progress: {
+        chapters: {
+          "4" => { imported_chapter_id: already_scored.id, scoring_status: "scored" },
+          "5" => { imported_chapter_id: failing.id },
+          "6" => { imported_chapter_id: next_chapter.id }
+        }
+      })
+      expect(codex).not_to receive(:score_chapter).with(number: 4, content: anything, context: anything)
+      expect(codex).to receive(:score_chapter).with(number: 5, content: anything, context: anything).ordered
+        .and_raise(Novels::LocalCodex::InvalidOutput, "评分格式错误。")
+      expect(codex).to receive(:score_chapter).with(number: 6, content: anything, context: anything).ordered
+        .and_return({ "plot" => 8, "character" => 8, "prose" => 8 })
+
+      perform_enqueued_jobs(only: Novels::WritingJob) { NovelWritingTask.resume!(task) }
+
+      expect(task.reload).to be_finished
+      expect(already_scored.reload.score).to eq(8.2)
+      expect(failing.reload).to have_attributes(score: nil, score_result: nil)
+      expect(next_chapter.reload.score).to eq(8.0)
+      expect(task.audit_logs.find_by!(event: "chapter_scoring_failed", position: 5).details).to include("message" => "评分格式错误。")
+      expect(task.audit_logs.find_by!(event: "finished").details).to include("imported_count" => 3, "scored_count" => 2, "scoring_failed_count" => 1)
+      get novel_browser_writing_task_path(book_name, task)
+      expect(response.body).to include("入库 3 章", "已评分 2 章，评分失败 1 章")
+    end
   end
 
   it "lists a Chinese book and sorts its drafts from newest to oldest" do
@@ -538,6 +581,10 @@ RSpec.describe "Local novel browser" do
     let(:novel) { Novel.create!(title: book_name, author: author) }
     let(:rewrite_codex) { instance_double(Novels::LocalCodex) }
 
+    before do
+      allow(rewrite_codex).to receive(:score_chapter).and_return({ "plot" => 8, "character" => 8, "prose" => 8 })
+    end
+
     def submit_imported_rewrite(position, instruction: "把离开改为守夜。")
       get book_path, params: { status: "imported" }
       form = Nokogiri::HTML(response.body).at_css("#imported-rewrite-#{position} form")
@@ -559,7 +606,7 @@ RSpec.describe "Local novel browser" do
         material: a_string_including("他留在井边守夜。", "他决定守夜。")).and_return({})
     end
 
-    it "writes both versions into the database and local drafts without starting a new score" do
+    it "writes both versions into the database and local drafts before scoring the new prose" do
       [ 1, 3, 4, 6, 7, 9, 11, 12 ].each do |position|
         novel.chapters.create!(position: position, title: "前情", summary: ("第#{position}章发生的事" unless position == 6))
       end
@@ -571,16 +618,35 @@ RSpec.describe "Local novel browser" do
         expect(context).to include("第 6 章摘要\n暂无摘要", "后一章（仅供衔接）\n第 11 章摘要", "旧稿评分明细\n#{score_result}")
         expect(context).not_to include("第1章发生的事", "第12章发生的事")
       end
-      expect(rewrite_codex).not_to receive(:score_chapter)
+      expect(rewrite_codex).to receive(:score_chapter).with(number: 10, content: "第10章　井口\n\n他留在井边守夜。", context: anything) do
+        expect(chapter.reload).to have_attributes(score: nil, score_result: nil)
+        expect(@drafts.join("0010_summary.txt").read).to end_with(chapter.summary)
+        expect(@drafts.join("0010.txt").read).to end_with(chapter.content)
+        { "plot" => 9, "character" => 8, "prose" => 8 }
+      end
 
       perform_enqueued_jobs(only: Novels::ChapterRewriteJob) { submit_imported_rewrite(10) }
       expect(response).to have_http_status(:see_other)
-      expect(chapter.reload).to have_attributes(content: "第10章　井口\n\n他留在井边守夜。", summary: "第10章　井口\n\n他决定守夜。", score: nil, score_result: nil)
+      expect(chapter.reload).to have_attributes(content: "第10章　井口\n\n他留在井边守夜。", summary: "第10章　井口\n\n他决定守夜。", score: 8.4)
+      expect(JSON.parse(chapter.score_result)).to include("final_score" => 8.4)
       expect(@drafts.join("0010.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.content)
       expect(@drafts.join("0010_summary.txt").read).to start_with("status: approved\nupdated: ").and end_with(chapter.summary)
       follow_redirect!
-      expect(response.body).to include("重写完成，摘要和正文已写入。")
-      expect(response.body).not_to include("新评分", "重新评分")
+      expect(response.body).to include("重写完成，摘要和正文已写入。", "新评分 8.4 / 10")
+    end
+
+    it "keeps the rewritten manuscripts when the new score cannot be computed" do
+      chapter = novel.chapters.create!(position: 1, title: "井口", content: "他离开了。", score: 6.2,
+        score_result: '{"final_score":6.2}')
+      expect_imported_rewrite(1)
+      expect(rewrite_codex).to receive(:score_chapter).and_raise(Novels::LocalCodex::InvalidOutput, "评分格式错误。")
+
+      perform_enqueued_jobs(only: Novels::ChapterRewriteJob) { submit_imported_rewrite(1) }
+
+      expect(chapter.reload).to have_attributes(content: "第1章　井口\n\n他留在井边守夜。", score: nil, score_result: nil)
+      expect(@drafts.join("0001.txt").read).to end_with(chapter.content)
+      follow_redirect!
+      expect(response.body).to include("重写完成，摘要和正文已写入。", "评分失败。评分格式错误。")
     end
 
     it "shows a completed rewrite without polling or actions for legacy scoring states" do
@@ -622,11 +688,9 @@ RSpec.describe "Local novel browser" do
       expect(rewrite_codex).to receive(:summarize_content).once.and_return("风停\n\n他请木匠封井。")
       expect(rewrite_codex).to receive(:review).with(stage: "重写衔接复核", positions: [ 26 ],
         material: a_string_including("他在井边守夜。", "他请木匠封井。", "他去沙丘等车。")).once.and_return({})
-      expect(rewrite_codex).not_to receive(:score_chapter)
-
       perform_enqueued_jobs(only: Novels::ChapterRewriteJob) { submit_imported_rewrite(26, instruction: "保留木匠出场") }
 
-      expect(chapter.reload).to have_attributes(content: "第26章　风停\n\n天亮之后，他找来木匠封住井口。", score: nil)
+      expect(chapter.reload).to have_attributes(content: "第26章　风停\n\n天亮之后，他找来木匠封住井口。", score: 8.0)
     end
 
     it "diagnoses a nonduplicate chapter with no instructions and revises only the flagged passage" do
@@ -647,11 +711,9 @@ RSpec.describe "Local novel browser" do
         .and_return("井口\n\n他在井边等同伴。")
       expect(rewrite_codex).to receive(:review).with(stage: "定向改稿复核", positions: [ 1 ],
         material: a_string_including("守夜缺少动机", body, revised)).and_return({})
-      expect(rewrite_codex).not_to receive(:score_chapter)
-
       perform_enqueued_jobs(only: Novels::ChapterRewriteJob) { submit_imported_rewrite(1, instruction: "") }
 
-      expect(chapter.reload).to have_attributes(content: revised, summary: "第1章　井口\n\n他在井边等同伴。", score: nil)
+      expect(chapter.reload).to have_attributes(content: revised, summary: "第1章　井口\n\n他在井边等同伴。", score: 8.0)
     end
 
     it "keeps the original when the reader review finds that a diagnosed issue still exists" do
@@ -727,7 +789,7 @@ RSpec.describe "Local novel browser" do
       get book_path, params: { status: "imported" }
       page = Nokogiri::HTML(response.body)
       tabs = page.css('nav[aria-label="章节状态"] a').map(&:text)
-      expect(tabs).to eq([ "草稿 (1)", "已审核 (0)", "已入库 (2)" ])
+      expect(tabs).to eq([ "已入库 (2)", "草稿 (1)", "已审核 (0)" ])
       expect(page.at_css('a[aria-current="page"]').text).to eq("已入库 (2)")
       expect(page.css(".chapter-row strong").map(&:text)).to eq(%w[只在数据库中 数据库章名])
       expect(page.css(".chapter-row .chapter-number").map(&:text)).to eq(%w[0005 0001])
@@ -759,7 +821,7 @@ RSpec.describe "Local novel browser" do
       %w[draft approved imported].zip([ %w[0002], %w[0004], %w[0003 0001] ]).each do |status, numbers|
         get book_path, params: { status: status }
         page = Nokogiri::HTML(response.body)
-        expect(page.css('.chapter-statuses a').map(&:text)).to eq([ "草稿 (1)", "已审核 (1)", "已入库 (2)" ])
+        expect(page.css('.chapter-statuses a').map(&:text)).to eq([ "已入库 (2)", "草稿 (1)", "已审核 (1)" ])
         expect(page.css('.chapter-row .chapter-number').map(&:text)).to eq(numbers)
       end
 

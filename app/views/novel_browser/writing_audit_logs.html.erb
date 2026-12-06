@@ -11,7 +11,7 @@
 <% if @audit_logs.empty? %>
   <p class="panel empty">此任务暂无审计日志。</p>
 <% else %>
-  <% phases = { "summary" => "摘要", "content" => "正文", "final_review" => "整体审核", "importing" => "入库" } %>
+  <% phases = { "summary" => "摘要", "content" => "正文", "final_review" => "整体审核", "importing" => "入库", "scoring" => "评分" } %>
   <% events = {
     "queued" => "任务已提交", "started" => "任务开始", "resumed" => "继续任务", "enqueue_failed" => "入队失败",
     "sources_captured" => "已读取本地稿件", "phase_started" => "进入阶段", "existing_manuscript" => "使用已有稿件",
@@ -19,7 +19,8 @@
     "revised" => "已改稿", "passed" => "审核通过",
     "accepted_after_limit" => "达到修改上限，保留当前稿件", "batch_reviewed" => "已完成整体审核",
     "invalid_revision_ignored" => "已忽略无效改稿", "rejected" => "已拒绝", "skipped" => "已跳过",
-    "imported" => "章节已入库", "import_blocked" => "正文校验未通过", "manuscript_sync" => "同步本地稿件", "finished" => "任务完成", "failed" => "任务失败"
+    "imported" => "章节已入库", "import_blocked" => "正文校验未通过", "manuscript_sync" => "同步本地稿件",
+    "chapter_scored" => "章节已评分", "chapter_scoring_failed" => "章节评分失败", "finished" => "任务完成", "failed" => "任务失败"
   } %>
   <ol class="panel chapter-list audit-log-list">
     <% @audit_logs.each do |log| %>

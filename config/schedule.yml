@@ -1,2 +1,6 @@
 # Sidekiq Cron loads this file when the worker starts.
-{}
+novel_scheduled_writing:
+  cron: "*/30 * * * *"
+  class: "Novels::ScheduledWritingJob"
+  active_job: true
+  queue: default

@@ -17,6 +17,8 @@ module Novels
           @task.audit!("started")
         end
       end
+      return score_batch if @task.phase_scoring?
+
       book = current_book
       snapshot_sources(book)
       load_context(book) unless @task.phase_importing?
@@ -24,6 +26,7 @@ module Novels
       write_stage("content") { |position| write_content(position) } if @task.phase_content?
       review_batch if @task.phase_final_review?
       import_batch
+      score_batch
     rescue LocalCodex::Error => error
       fail_task(error.message)
     rescue StandardError => error
@@ -398,8 +401,7 @@ module Novels
           book = current_book
           local = book.chapters.index_by { |entry| entry.number.to_i }
           records = positions.filter_map { |position| import_position(position, local[position]) }
-          @task.update!(status: :finished, finished_at: Time.current)
-          @task.audit!("finished", details: { imported_count: records.size })
+          advance("scoring")
           records
         end
       end
@@ -450,6 +452,31 @@ module Novels
         end
         @task.audit!("manuscript_sync", position: record.position, details: { version: version, result: result })
       end
+    end
+
+    def score_batch
+      positions.sort.each do |position|
+        entry = chapter(position)
+        next unless entry["imported_chapter_id"] && !entry["scoring_status"]
+
+        score_chapter(position, entry)
+      end
+
+      entries = @task.checkpoints.values
+      @task.with_lock do
+        @task.update!(status: :finished, finished_at: Time.current)
+        @task.audit!("finished", details: { imported_count: entries.count { |entry| entry["imported_chapter_id"] },
+          scored_count: entries.count { |entry| entry["scoring_status"] == "scored" },
+          scoring_failed_count: entries.count { |entry| entry["scoring_status"] == "failed" } })
+      end
+    end
+
+    def score_chapter(position, entry)
+      chapter_id = entry.fetch("imported_chapter_id")
+      score = ChapterScoring.call(chapter_id: chapter_id)
+      checkpoint(position, entry.merge("scoring_status" => "scored"), "chapter_scored", chapter_id: chapter_id, score: score)
+    rescue LocalCodex::Error, ActiveRecord::RecordNotFound => error
+      checkpoint(position, entry.merge("scoring_status" => "failed"), "chapter_scoring_failed", chapter_id: chapter_id, message: error.message)
     end
 
     def fail_task(message, **details)

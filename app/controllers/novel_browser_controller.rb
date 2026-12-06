@@ -2,7 +2,7 @@ require "digest"
 require "set"
 
 class NovelBrowserController < ActionController::Base
-  CHAPTER_STATUSES = { "draft" => "草稿", "approved" => "已审核", "imported" => "已入库" }.freeze
+  CHAPTER_STATUSES = { "imported" => "已入库", "draft" => "草稿", "approved" => "已审核" }.freeze
   IMPORTED_VERSIONS = { "summary" => :summary, "content" => :content, "short" => :content_short }.freeze
   CHAPTERS_PER_PAGE = 20
   MANUSCRIPT_WRITES = %i[
